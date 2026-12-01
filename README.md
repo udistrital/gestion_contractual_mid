@@ -14,7 +14,7 @@ API MID intermediaria entre el cliente ARGOv2 y el CURD de ARGO V2.
 ### Variables de Entorno
 ```shell
 
-GESTION_CONTRACTUAL_CRUD_SERVICE= [Endpoint gestión contractual crud, debe incluir /v1/]
+GESTION_CONTRACTUAL_CRUD_SERVICE= [Endpoint gestión contractual crud, con o sin /v1/]
 PARAMETROS_CRUD_SERVICE= [Endpoint parametros crud]
 OIKOS_ESPACIOS_FISICOS_SERVICE= [Endpoint oikos]
 PROVEEDORES_MID_SERVICE= [Endpoint de info proveedores]
@@ -24,6 +24,8 @@ ORDENADOR_SUPERVISOR_MID_SERVICE= [Endpoint info ordenadores y supervisores]
 
 ```
 **NOTA:** Las variables se asignan en una archivo privado .env.
+
+**NOTA:** Las peticiones a estos servicios están centralizadas en `src/services`. La URL se arma con el host de la variable y el endpoint mediante `src/utils/url.utils.ts`: la barra final es opcional y los servicios versionados (`GESTION_CONTRACTUAL_CRUD_SERVICE`, `PARAMETROS_CRUD_SERVICE`, `TERCEROS_CRUD_SERVICE` y `ORDENADOR_SUPERVISOR_MID_SERVICE`) reciben `/v1` si el host no lo trae, sin duplicarlo; `OIKOS_ESPACIOS_FISICOS_SERVICE` recibe `/v2`. Cada servicio es una clase en `src/services` que extiende `ServicioHttpBase` y define su variable, su versión y su timeout; todas responden `{ status, data, error }`.
 
 ### Ejecución del Proyecto
 ```shell
