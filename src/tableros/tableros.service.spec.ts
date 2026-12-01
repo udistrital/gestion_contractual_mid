@@ -27,7 +27,11 @@ describe('TablerosService', () => {
 
   beforeEach(async () => {
     getMock = jest.fn();
-    mockedAxios.create = jest.fn().mockReturnValue({ get: getMock });
+    // La capa de servicios hace la petición con axios.request; se pasa a
+    // getMock como (url, config).
+    mockedAxios.request = jest.fn(({ url, ...config }: any) =>
+      getMock(url, config),
+    ) as any;
     mockedAxios.isAxiosError.mockImplementation(
       (error: any): error is axios.AxiosError => !!error?.isAxiosError,
     );
@@ -45,7 +49,10 @@ describe('TablerosService', () => {
   });
 
   it('consulta tableros/contratos del CRUD con la vigencia y responde con el formato estándar', async () => {
-    getMock.mockResolvedValue({ data: { Success: true, Data: [contrato] } });
+    getMock.mockResolvedValue({
+      status: 200,
+      data: { Success: true, Data: [contrato] },
+    });
 
     await expect(
       controller.getContratos({ vigencia_id: 6900 }),
@@ -55,13 +62,17 @@ describe('TablerosService', () => {
       Message: 'Contratos del tablero consultados exitosamente',
       Data: [contrato],
     });
-    expect(getMock).toHaveBeenCalledWith('tableros/contratos', {
-      params: { vigencia_id: 6900 },
-    });
+    expect(getMock).toHaveBeenCalledWith(
+      'http://crud/v1/tableros/contratos',
+      expect.objectContaining({ params: { vigencia_id: 6900 } }),
+    );
   });
 
   it('sin contratos responde una lista vacía', async () => {
-    getMock.mockResolvedValue({ data: { Success: true, Data: [] } });
+    getMock.mockResolvedValue({
+      status: 200,
+      data: { Success: true, Data: [] },
+    });
     await expect(service.getContratos({})).resolves.toEqual([]);
   });
 
@@ -85,7 +96,10 @@ describe('TablerosService', () => {
   });
 
   it('una respuesta sin lista de contratos es un error 500, no un tablero vacío', async () => {
-    getMock.mockResolvedValue({ data: { Success: true, Data: null } });
+    getMock.mockResolvedValue({
+      status: 200,
+      data: { Success: true, Data: null },
+    });
 
     const error = await service.getContratos({}).catch((e) => e);
     expect(error).toBeInstanceOf(HttpException);

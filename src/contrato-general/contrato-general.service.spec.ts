@@ -44,6 +44,7 @@ describe('ContratoGeneralService', () => {
   let crudGetMock: jest.Mock;
   let crudPutMock: jest.Mock;
   let crudPostMock: jest.Mock;
+  let conteoPostMock: jest.Mock;
   let getParametrosIndexados: jest.Mock;
 
   beforeEach(async () => {
@@ -54,15 +55,49 @@ describe('ContratoGeneralService', () => {
       .fn()
       .mockResolvedValue(crearParametrosIndexados());
 
-    mockedAxios.create = jest
-      .fn()
-      .mockReturnValue({ get: crudGetMock, put: crudPutMock, post: crudPostMock });
+    conteoPostMock = jest.fn();
     mockedAxios.isAxiosError = jest.fn(
       (error: any) => !!error?.isAxiosError,
     ) as any;
-    mockedAxios.get = jest.fn().mockResolvedValue({
-      data: { Data: { proveedor: { nombre_completo_proveedor: 'Proveedor' } } },
+    // La capa de servicios llama a axios con la URL completa (host + v1 +
+    // endpoint). Se enruta cada llamada al mock del recurso: CRUD (ruta
+    // relativa), conteos del CRUD (URL completa) y proveedores_mid.
+    // La capa de servicios hace cada petición con axios.request; se pasa al
+    // mock del método como (url, config) o (url, body, config).
+    mockedAxios.request = jest.fn(({ method, url, data, ...config }: any) =>
+      method === 'post' || method === 'put'
+        ? mockedAxios[method](url, data, config)
+        : mockedAxios[method](url, config),
+    ) as any;
+    const CRUD = 'http://test/v1/';
+    const relativa = (url: string) => url.substring(CRUD.length);
+    const comoAxios = async (respuesta: any) => ({
+      status: 200,
+      ...(await respuesta),
     });
+    mockedAxios.get = jest.fn((url: string, config?: any) =>
+      url.includes('contratistas?')
+        ? comoAxios({
+            data: {
+              Data: { proveedor: { nombre_completo_proveedor: 'Proveedor' } },
+            },
+          })
+        : comoAxios(
+            config?.params
+              ? crudGetMock(relativa(url), { params: config.params })
+              : crudGetMock(relativa(url)),
+          ),
+    ) as any;
+    mockedAxios.put = jest.fn((url: string, body: any) =>
+      comoAxios(crudPutMock(relativa(url), body)),
+    ) as any;
+    mockedAxios.post = jest.fn((url: string, body: any) =>
+      comoAxios(
+        url.includes('/conteo-')
+          ? conteoPostMock(url, body)
+          : crudPostMock(relativa(url), body),
+      ),
+    ) as any;
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -243,29 +278,27 @@ describe('ContratoGeneralService', () => {
     it.each([200, '200'])(
       'toma el conteo con Status %p del CRUD',
       async (Status) => {
-        mockedAxios.post = jest
+        conteoPostMock = jest
           .fn()
           .mockResolvedValue(respuestaConteo(4, Status));
         await expect(
-          service.obtenerConteo({ vigencia_id: 9001 }, 'conteo-numero-contrato'),
+          service.obtenerConteo(
+            { vigencia_id: 9001 },
+            'conteo-numero-contrato',
+          ),
         ).resolves.toBe(4);
       },
     );
 
-    it.each([206, '400'])(
-      'con Status %p no toma el conteo',
-      async (Status) => {
-        mockedAxios.post = jest
-          .fn()
-          .mockResolvedValue(respuestaConteo(4, Status));
-        await expect(
-          service.obtenerConteo({ vigencia_id: 9001 }, 'conteo-numero-contrato'),
-        ).resolves.toBeNull();
-      },
-    );
+    it.each([206, '400'])('con Status %p no toma el conteo', async (Status) => {
+      conteoPostMock = jest.fn().mockResolvedValue(respuestaConteo(4, Status));
+      await expect(
+        service.obtenerConteo({ vigencia_id: 9001 }, 'conteo-numero-contrato'),
+      ).resolves.toBeNull();
+    });
 
     it('generarConsecutivo llama a la ruta nueva con unidad y vigencia como enteros', async () => {
-      mockedAxios.post = jest.fn().mockResolvedValue(respuestaConteo(4));
+      conteoPostMock = jest.fn().mockResolvedValue(respuestaConteo(4));
 
       const consecutivo = await service.generarConsecutivo({
         unidad_ejecutora_id: '6818',
@@ -273,14 +306,14 @@ describe('ContratoGeneralService', () => {
       });
 
       expect(consecutivo).toBe('5');
-      expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect(conteoPostMock).toHaveBeenCalledWith(
         'http://test/v1/contratos-generales/conteo-consecutivo',
         { unidad_ejecutora_id: 6818, vigencia_id: 9001 },
       );
     });
 
     it('generarNumeroContrato envía solo vigencia_id y arma prefijo + conteo + 1', async () => {
-      mockedAxios.post = jest.fn().mockResolvedValue(respuestaConteo(2));
+      conteoPostMock = jest.fn().mockResolvedValue(respuestaConteo(2));
 
       const numero = await service.generarNumeroContrato({
         unidad_ejecutora_id: '6819',
@@ -289,14 +322,14 @@ describe('ContratoGeneralService', () => {
       });
 
       expect(numero).toBe('ID-3');
-      expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect(conteoPostMock).toHaveBeenCalledWith(
         'http://test/v1/contratos-generales/conteo-numero-contrato',
         { unidad_ejecutora_id: 6819, vigencia_id: 9001, estado: 6774 },
       );
     });
 
     it('generarNumeroContrato resuelve el prefijo dinámicamente desde Parámetros para unidades dinámicas', async () => {
-      mockedAxios.post = jest.fn().mockResolvedValue(respuestaConteo(4));
+      conteoPostMock = jest.fn().mockResolvedValue(respuestaConteo(4));
       const mapaConUnidadDinamica = crearParametrosIndexados();
       mapaConUnidadDinamica.set(
         146,
@@ -324,7 +357,7 @@ describe('ContratoGeneralService', () => {
     });
 
     it('arma la ruta del conteo con la base que termina en /v1, sin barra final', async () => {
-      mockedAxios.post = jest.fn().mockResolvedValue(respuestaConteo(4));
+      conteoPostMock = jest.fn().mockResolvedValue(respuestaConteo(4));
       (service as any).configService.get = () => 'http://test/v1';
 
       await service.generarConsecutivo({
@@ -332,7 +365,7 @@ describe('ContratoGeneralService', () => {
         vigencia_id: 9001,
       });
 
-      expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect(conteoPostMock).toHaveBeenCalledWith(
         'http://test/v1/contratos-generales/conteo-consecutivo',
         { unidad_ejecutora_id: 6818, vigencia_id: 9001 },
       );
@@ -341,10 +374,13 @@ describe('ContratoGeneralService', () => {
     it.each([undefined, null, '', 'abc', '2026.5', 0, -1])(
       'responde 400 con vigencia_id %p sin llamar al CRUD',
       async (vigencia_id) => {
-        mockedAxios.post = jest.fn();
+        conteoPostMock = jest.fn();
 
         await expect(
-          service.generarConsecutivo({ unidad_ejecutora_id: 6818, vigencia_id }),
+          service.generarConsecutivo({
+            unidad_ejecutora_id: 6818,
+            vigencia_id,
+          }),
         ).rejects.toBeInstanceOf(BadRequestException);
         await expect(
           service.generarNumeroContrato({
@@ -353,15 +389,18 @@ describe('ContratoGeneralService', () => {
             estado: 6774,
           }),
         ).rejects.toBeInstanceOf(BadRequestException);
-        expect(mockedAxios.post).not.toHaveBeenCalled();
+        expect(conteoPostMock).not.toHaveBeenCalled();
       },
     );
 
     it('generarConsecutivo falla cuando el CRUD responde 400', async () => {
-      mockedAxios.post = jest.fn().mockRejectedValue(new Error('400'));
+      conteoPostMock = jest.fn().mockRejectedValue(new Error('400'));
 
       await expect(
-        service.generarConsecutivo({ unidad_ejecutora_id: 6818, vigencia_id: 9001 }),
+        service.generarConsecutivo({
+          unidad_ejecutora_id: 6818,
+          vigencia_id: 9001,
+        }),
       ).rejects.toThrow('Error al obtener el conteo de los contratos');
     });
   });
@@ -376,19 +415,30 @@ describe('ContratoGeneralService', () => {
     };
     const contrato = (extra: Record<string, unknown> = {}) => ({
       data: {
-        Data: { id: 42, unidad_ejecutora_id: 6819, vigencia_id: 9001, numero_contrato: null, ...extra },
+        Data: {
+          id: 42,
+          unidad_ejecutora_id: 6819,
+          vigencia_id: 9001,
+          numero_contrato: null,
+          ...extra,
+        },
       },
     });
     const errorCrud = (status: number) =>
       Object.assign(new Error(String(status)), {
         isAxiosError: true,
-        response: { status, data: { Status: String(status), Message: 'error' } },
+        response: {
+          status,
+          data: { Status: String(status), Message: 'error' },
+        },
       });
 
     beforeEach(() => {
       crudPutMock.mockResolvedValue({ data: { Data: { id: 42 } } });
-      crudPostMock.mockResolvedValue({ data: { Data: { id: 3, actual: true } } });
-      mockedAxios.post = jest
+      crudPostMock.mockResolvedValue({
+        data: { Data: { id: 3, actual: true } },
+      });
+      conteoPostMock = jest
         .fn()
         .mockResolvedValue({ data: { Success: true, Status: '200', Data: 2 } });
     });
@@ -401,8 +451,11 @@ describe('ContratoGeneralService', () => {
         estado_parametro_id: 6773,
       });
 
-      expect(resultado).toEqual({ estado: { id: 3, actual: true }, numero_contrato: null });
-      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(resultado).toEqual({
+        estado: { id: 3, actual: true },
+        numero_contrato: null,
+      });
+      expect(conteoPostMock).not.toHaveBeenCalled();
       expect(crudPutMock).not.toHaveBeenCalled();
       expect(crudPostMock).toHaveBeenCalledWith('estados-contrato/', {
         ...cambio,
@@ -414,16 +467,22 @@ describe('ContratoGeneralService', () => {
     it('al pasar a SUSCRITO sin número, lo calcula y lo guarda antes del estado', async () => {
       crudGetMock.mockResolvedValue(contrato());
       const orden: string[] = [];
-      crudPutMock.mockImplementation(async () => (orden.push('put'), { data: {} }));
-      crudPostMock.mockImplementation(async () => (orden.push('estado'), { data: { Data: { id: 3 } } }));
+      crudPutMock.mockImplementation(
+        async () => (orden.push('put'), { data: {} }),
+      );
+      crudPostMock.mockImplementation(
+        async () => (orden.push('estado'), { data: { Data: { id: 3 } } }),
+      );
 
       const resultado = await service.registrarEstado(42, cambio);
 
-      expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect(conteoPostMock).toHaveBeenCalledWith(
         'http://test/v1/contratos-generales/conteo-numero-contrato',
         { unidad_ejecutora_id: 6819, vigencia_id: 9001, estado: SUSCRITO },
       );
-      expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', { numero_contrato: 'ID-3' });
+      expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', {
+        numero_contrato: 'ID-3',
+      });
       expect(orden).toEqual(['put', 'estado']);
       expect(resultado.numero_contrato).toBe('ID-3');
     });
@@ -434,7 +493,7 @@ describe('ContratoGeneralService', () => {
       const resultado = await service.registrarEstado(42, cambio);
 
       expect(resultado.numero_contrato).toBe('ID-1');
-      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(conteoPostMock).not.toHaveBeenCalled();
       expect(crudPutMock).not.toHaveBeenCalled();
       expect(crudPostMock).toHaveBeenCalledTimes(1);
     });
@@ -507,12 +566,18 @@ describe('ContratoGeneralService', () => {
 
     it('si el número choca (409) recalcula y reintenta una vez con el siguiente', async () => {
       crudGetMock.mockResolvedValue(contrato());
-      crudPutMock.mockRejectedValueOnce(errorCrud(409)).mockResolvedValueOnce({ data: {} });
+      crudPutMock
+        .mockRejectedValueOnce(errorCrud(409))
+        .mockResolvedValueOnce({ data: {} });
 
       const resultado = await service.registrarEstado(42, cambio);
 
-      expect(crudPutMock).toHaveBeenNthCalledWith(1, 'contratos-generales/42', { numero_contrato: 'ID-3' });
-      expect(crudPutMock).toHaveBeenNthCalledWith(2, 'contratos-generales/42', { numero_contrato: 'ID-4' });
+      expect(crudPutMock).toHaveBeenNthCalledWith(1, 'contratos-generales/42', {
+        numero_contrato: 'ID-3',
+      });
+      expect(crudPutMock).toHaveBeenNthCalledWith(2, 'contratos-generales/42', {
+        numero_contrato: 'ID-4',
+      });
       expect(resultado.numero_contrato).toBe('ID-4');
     });
 

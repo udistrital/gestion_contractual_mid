@@ -24,16 +24,30 @@ function crearParametrosIndexados(): Map<number, Map<number, ParametroBase>> {
 describe('EstadosService', () => {
   let service: EstadosService;
   let crudGetMock: jest.Mock;
+  let tercerosGetMock: jest.Mock;
   let getParametrosIndexados: jest.Mock;
 
   beforeEach(async () => {
     crudGetMock = jest.fn();
     getParametrosIndexados = jest.fn();
 
-    mockedAxios.create = jest.fn().mockReturnValue({ get: crudGetMock });
-    mockedAxios.get = jest.fn().mockResolvedValue({
+    tercerosGetMock = jest.fn().mockResolvedValue({
+      status: 200,
       data: { Id: 5, NombreCompleto: 'Persona de prueba' },
     });
+    // La capa de servicios hace cada petición con axios.request; se pasa al
+    // mock del método como (url, config) o (url, body, config).
+    mockedAxios.request = jest.fn(({ method, url, data, ...config }: any) =>
+      method === 'post' || method === 'put'
+        ? mockedAxios[method](url, data, config)
+        : mockedAxios[method](url, config),
+    ) as any;
+    // Las peticiones llevan la URL completa.
+    mockedAxios.get = jest.fn((url: string, config?: any) =>
+      url.startsWith('http://test/v1/tercero/')
+        ? tercerosGetMock(url, config)
+        : crudGetMock(url, config),
+    ) as any;
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -57,6 +71,7 @@ describe('EstadosService', () => {
   it('resuelve los estados generales (137) e internos (141) a su nombre', async () => {
     const metadata = { total: 1, limit: 10, offset: 0 };
     crudGetMock.mockResolvedValue({
+      status: 200,
       data: {
         Data: [
           {
@@ -87,11 +102,15 @@ describe('EstadosService', () => {
       ],
       Metadata: metadata,
     });
-    expect(mockedAxios.get).toHaveBeenCalledWith('http://test/tercero/5');
+    expect(tercerosGetMock).toHaveBeenCalledWith(
+      'http://test/v1/tercero/5',
+      expect.objectContaining({ params: undefined }),
+    );
   });
 
   it('devuelve el id cuando no existe en los parámetros, sin fallar', async () => {
     crudGetMock.mockResolvedValue({
+      status: 200,
       data: {
         Data: [
           {
@@ -119,6 +138,7 @@ describe('EstadosService', () => {
 
   it('no falla cuando los ids de estado vienen null o undefined', async () => {
     crudGetMock.mockResolvedValue({
+      status: 200,
       data: {
         Data: [
           {
@@ -138,11 +158,12 @@ describe('EstadosService', () => {
       { id: 1, estado_parametro_id: null, estado_interno_parametro_id: null },
       { id: 2 },
     ]);
-    expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(tercerosGetMock).not.toHaveBeenCalled();
   });
 
   it('lanza InternalServerErrorException cuando falla la consulta de parámetros', async () => {
     crudGetMock.mockResolvedValue({
+      status: 200,
       data: { Data: [{ id: 1, estado_parametro_id: 6620 }] },
     });
     getParametrosIndexados.mockRejectedValue(
@@ -158,7 +179,7 @@ describe('EstadosService', () => {
   });
 
   it('consulta estados-contrato con el filtro y el orden del CRUD', async () => {
-    crudGetMock.mockResolvedValue({ data: { Data: [] } });
+    crudGetMock.mockResolvedValue({ status: 200, data: { Data: [] } });
     getParametrosIndexados.mockResolvedValue(crearParametrosIndexados());
 
     await service.getAll({
@@ -167,19 +188,23 @@ describe('EstadosService', () => {
       orderBy: 'DESC',
     });
 
-    expect(crudGetMock).toHaveBeenCalledWith('estados-contrato/', {
-      params: {
-        query: 'contrato_general_id.id:10',
-        sortby: 'fecha_creacion',
-        order: 'desc',
-        limit: 0,
-        offset: undefined,
-      },
-    });
+    expect(crudGetMock).toHaveBeenCalledWith(
+      'http://test/v1/estados-contrato/',
+      expect.objectContaining({
+        params: {
+          query: 'contrato_general_id.id:10',
+          sortby: 'fecha_creacion',
+          order: 'desc',
+          limit: 0,
+          offset: undefined,
+        },
+      }),
+    );
   });
 
   it('entrega solo el id del contrato anidado por el CRUD', async () => {
     crudGetMock.mockResolvedValue({
+      status: 200,
       data: {
         Data: [
           { id: 1, contrato_general_id: { id: 10, numero_contrato: null } },
@@ -194,7 +219,7 @@ describe('EstadosService', () => {
   });
 
   it('consulta los tipos de parámetro 137 y 141 al servicio de parámetros', async () => {
-    crudGetMock.mockResolvedValue({ data: { Data: [] } });
+    crudGetMock.mockResolvedValue({ status: 200, data: { Data: [] } });
     getParametrosIndexados.mockResolvedValue(crearParametrosIndexados());
 
     await service.getAll({});

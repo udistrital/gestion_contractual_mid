@@ -19,7 +19,6 @@ describe('ContratoGeneralService.obtenerConteo y el tipo de Status', () => {
   let service: ContratoGeneralService;
 
   beforeEach(async () => {
-    mockedAxios.create = jest.fn().mockReturnValue({ get: jest.fn() });
     const modulo = await Test.createTestingModule({
       providers: [
         ContratoGeneralService,
@@ -34,9 +33,9 @@ describe('ContratoGeneralService.obtenerConteo y el tipo de Status', () => {
   });
 
   const responder = (Status: number | string, Success = true) => {
-    mockedAxios.post = jest
+    mockedAxios.request = jest
       .fn()
-      .mockResolvedValue({ data: { Success, Status, Data: 4 } });
+      .mockResolvedValue({ status: 200, data: { Success, Status, Data: 4 } });
   };
 
   it.each([200, '200'])('toma el conteo con Status %p', async (Status) => {

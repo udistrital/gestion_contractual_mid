@@ -1,15 +1,20 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import { HttpService } from '@nestjs/axios';
 import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
-import { AxiosError, AxiosHeaders } from 'axios';
-import { firstValueFrom, of, throwError } from 'rxjs';
+import axios, { AxiosError, AxiosHeaders } from 'axios';
+import {
+  firstValueFrom,
+  lastValueFrom,
+  Observable,
+  of,
+  throwError,
+} from 'rxjs';
 import { EspaciosFisicosService } from './espacios-fisicos.service';
 
-const OIKOS = 'http://oikos.test/v1/';
+const OIKOS = 'http://oikos.test/v2/';
 const SEDES = [
   { Id: 10, Nombre: 'Sede Calle 40' },
   { Id: 11, Nombre: 'Sede Macarena' },
@@ -28,6 +33,19 @@ const errorAxios = (status: number) =>
     data: {},
   });
 
+// La capa de servicios hace la petición con axios.request y la URL completa.
+// Cada prueba define la respuesta de Oikos en http.get (como Observable) y aquí
+// se entrega a axios como promesa, con status 200 en los éxitos.
+const simularOikos = (http: { get: jest.Mock }) =>
+  jest
+    .spyOn(axios, 'request')
+    .mockImplementation(async ({ url }: { url?: string }) => ({
+      status: 200,
+      ...(await lastValueFrom(http.get(url) as Observable<any>)),
+    }));
+
+afterEach(() => jest.restoreAllMocks());
+
 describe('EspaciosFisicosService.obtenerDependenciaPorId', () => {
   let service: EspaciosFisicosService;
   let http: { get: jest.Mock };
@@ -45,10 +63,10 @@ describe('EspaciosFisicosService.obtenerDependenciaPorId', () => {
 
   beforeEach(async () => {
     http = { get: jest.fn() };
+    simularOikos(http);
     const modulo = await Test.createTestingModule({
       providers: [
         EspaciosFisicosService,
-        { provide: HttpService, useValue: http },
         {
           provide: ConfigService,
           useValue: {
@@ -119,10 +137,10 @@ describe('EspaciosFisicosService.obtenerTodasLasDependencias', () => {
 
   beforeEach(async () => {
     http = { get: jest.fn() };
+    simularOikos(http);
     const modulo = await Test.createTestingModule({
       providers: [
         EspaciosFisicosService,
-        { provide: HttpService, useValue: http },
         {
           provide: ConfigService,
           useValue: {

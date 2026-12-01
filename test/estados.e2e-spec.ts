@@ -66,7 +66,7 @@ describe('EstadosController (e2e, CRUD simulados)', () => {
   let app: INestApplication;
 
   function registrarRutas() {
-    crud.en('/parametro', (peticion, _req, res) => {
+    crud.en('/v1/parametro', (peticion, _req, res) => {
       const tipo = (peticion.query.query ?? '').split(':').pop() ?? '';
       responderJson(
         res,
@@ -80,7 +80,7 @@ describe('EstadosController (e2e, CRUD simulados)', () => {
         Metadata: { total: 3, limit: 10, offset: 0 },
       }),
     );
-    crud.en('/tercero/*', (peticion, _req, res) =>
+    crud.en('/v1/tercero/*', (peticion, _req, res) =>
       responderJson(res, 200, {
         Id: Number(peticion.path.split('/').pop()),
         NombreCompleto: 'Persona de prueba',
@@ -90,6 +90,7 @@ describe('EstadosController (e2e, CRUD simulados)', () => {
 
   beforeAll(async () => {
     await crud.iniciar();
+    // Host sin versión: la capa de servicios agrega /v1 (ver SERVICIOS).
     process.env.PARAMETROS_CRUD_SERVICE = crud.url;
     process.env.GESTION_CONTRACTUAL_CRUD_SERVICE = `${crud.url}v1`;
     process.env.TERCEROS_CRUD_SERVICE = crud.url;
@@ -145,13 +146,13 @@ describe('EstadosController (e2e, CRUD simulados)', () => {
     await request(app.getHttpServer()).get('/estados').expect(200);
     expect(
       crud
-        .llamadas('/parametro')
+        .llamadas('/v1/parametro')
         .map((p) => p.query.query)
         .sort(),
     ).toEqual(['TipoParametroId.Id:137', 'TipoParametroId.Id:141']);
 
     await request(app.getHttpServer()).get('/estados').expect(200);
-    expect(crud.llamadas('/parametro')).toHaveLength(2);
+    expect(crud.llamadas('/v1/parametro')).toHaveLength(2);
     expect(crud.llamadas('/v1/estados-contrato/')).toHaveLength(2);
   });
 
@@ -179,14 +180,14 @@ describe('EstadosController (e2e, CRUD simulados)', () => {
   it('consulta terceros_crud solo para los estados con usuario', async () => {
     await request(app.getHttpServer()).get('/estados').expect(200);
 
-    expect(crud.llamadas('/tercero/5')).toHaveLength(2);
+    expect(crud.llamadas('/v1/tercero/5')).toHaveLength(2);
     expect(
-      crud.peticiones.filter((p) => p.path.startsWith('/tercero/')),
+      crud.peticiones.filter((p) => p.path.startsWith('/v1/tercero/')),
     ).toHaveLength(2);
   });
 
   it('responde 500 cuando parametros_crud no responde', async () => {
-    crud.en('/parametro', (_peticion, req) => req.socket.destroy());
+    crud.en('/v1/parametro', (_peticion, req) => req.socket.destroy());
 
     const res = await request(app.getHttpServer()).get('/estados').expect(500);
 

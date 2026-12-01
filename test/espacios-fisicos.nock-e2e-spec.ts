@@ -34,7 +34,7 @@ const oikosDependencia = (
   status = 200,
 ) =>
   nock(OIKOS)
-    .get('/asignacion_espacio_fisico_dependencia')
+    .get('/v2/asignacion_espacio_fisico_dependencia')
     .query({
       query: `DependenciaId:${dependenciaId},Activo:true`,
       fields: 'Id,DependenciaId,EspacioFisicoId',
@@ -43,7 +43,7 @@ const oikosDependencia = (
     .reply(status, asignaciones);
 const oikosSedes = () =>
   nock(OIKOS)
-    .get('/espacio_fisico')
+    .get('/v2/espacio_fisico')
     .query({
       query: `TipoEspacioFisicoId:${SEDE_OIKOS},Activo:true`,
       fields: 'Id,Nombre',
@@ -69,6 +69,7 @@ describe('Espacios físicos y supervisores (e2e con nock)', () => {
           load: [
             () => ({
               GESTION_CONTRACTUAL_CRUD_SERVICE: `${CRUD}/`,
+              // Sin versión: la capa de servicios agrega /v1 (ver SERVICIOS).
               ORDENADOR_SUPERVISOR_MID_SERVICE: `${SUPERVISORES_MID}/`,
               PARAMETROS_CRUD_SERVICE: 'http://parametros.test/v1/',
             }),
@@ -95,7 +96,7 @@ describe('Espacios físicos y supervisores (e2e con nock)', () => {
   describe('GET /espacios-fisicos/dependencias', () => {
     const oikosLista = (status: number, cuerpo: unknown) =>
       nock(OIKOS)
-        .get('/dependencia')
+        .get('/v2/dependencia')
         .query({
           query: 'Activo:true',
           fields: 'Id,Nombre',
@@ -224,7 +225,7 @@ describe('Espacios físicos y supervisores (e2e con nock)', () => {
         });
     const supervisoresMid = () =>
       nock(SUPERVISORES_MID)
-        .get('/supervisores/documento')
+        .get('/v1/supervisores/documento')
         .query({ documento: '1000000005' })
         .reply(200, {
           Status: '200',
@@ -296,7 +297,7 @@ describe('Espacios físicos y supervisores (e2e con nock)', () => {
         supervisor({ dependencia_legado: '', sede_legado: '' }),
       ]);
       nock(SUPERVISORES_MID)
-        .get('/supervisores/documento')
+        .get('/v1/supervisores/documento')
         .query({ documento: '1000000005' })
         .reply(200, {
           Status: '200',
