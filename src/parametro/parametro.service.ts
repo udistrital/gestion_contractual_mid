@@ -1,23 +1,23 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Observable, from, of, map, catchError } from 'rxjs';
-import { AxiosInstance } from 'axios';
 import { CACHE_MANAGER, Cache } from '@nestjs/cache-manager';
-import { ParametroBase, StandardResponse } from 'src/interfaces/responses.interface';
-import { createAxiosInstance, fetchWithRetry } from 'src/utils/axios-utils';
+import {
+  ParametroBase,
+  StandardResponse,
+} from 'src/interfaces/responses.interface';
+import { ParametrosCrudService } from '../services/parametros-crud.service';
+import { validarRespuesta } from '../services/respuesta-servicio';
 import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class ParametroService {
-  private readonly axiosInstance: AxiosInstance;
+  private readonly parametrosCrud: ParametrosCrudService;
 
   constructor(
     private readonly configService: ConfigService,
-    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache
+    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
   ) {
-    this.axiosInstance = createAxiosInstance(
-      this.configService,
-      'PARAMETROS_CRUD_SERVICE'
-    )
+    this.parametrosCrud = new ParametrosCrudService(this.configService);
   }
 
   getParametro(
@@ -25,7 +25,7 @@ export class ParametroService {
     valorId: number,
   ): Observable<string | null> {
     return from(
-      this.axiosInstance.get('', {
+      this.parametrosCrud.get('', {
         params: {
           query: `TipoParametroId:${tipoParametroId}`,
           limit: 0,
@@ -33,7 +33,7 @@ export class ParametroService {
       }),
     ).pipe(
       map((response) => {
-        const parametro = response.data.Data.find(
+        const parametro = validarRespuesta(response).Data.find(
           (item) => item.Id === valorId,
         );
         return parametro ? parametro.Nombre : null;
@@ -67,8 +67,8 @@ export class ParametroService {
 
     await Promise.all(
       noEncontrados.map(async (id) => {
-        const res = await fetchWithRetry(() =>
-          this.axiosInstance.get<StandardResponse<ParametroBase[]>>(
+        const res = validarRespuesta(
+          await this.parametrosCrud.get<StandardResponse<ParametroBase[]>>(
             'parametro',
             {
               params: {
@@ -77,18 +77,19 @@ export class ParametroService {
                   'Id,Nombre,Descripcion,CodigoAbreviacion,Activo,ParametroPadreId',
                 limit: 0,
               },
+              reintentos: true,
             },
           ),
         );
 
-        if (res.data?.Success === false || !Array.isArray(res.data?.Data)) {
+        if (res?.Success === false || !Array.isArray(res?.Data)) {
           throw new Error(
             `Respuesta inválida del servidor de parámetros para el tipo ${id}`,
           );
         }
 
         // parametros_crud responde [{}] cuando el tipo no tiene registros
-        const listaParametros = res.data.Data.filter(
+        const listaParametros = res.Data.filter(
           (parametro) => parametro?.Id != null,
         );
         parametros[id] = listaParametros;

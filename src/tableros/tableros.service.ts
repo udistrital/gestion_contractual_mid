@@ -1,20 +1,22 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios, { AxiosInstance } from 'axios';
 import { StandardResponse } from '../interfaces/responses.interface';
-import { createAxiosInstance, fetchWithRetry } from '../utils/axios-utils';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import {
+  ErrorServicio,
+  validarRespuesta,
+} from '../services/respuesta-servicio';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 import { ContratosTableroQueryDto } from './dto/tableros.dto';
 
 @Injectable()
 export class TablerosService {
   private readonly logger = new Logger(TablerosService.name);
-  private readonly gestionContractualCrud: AxiosInstance;
+  private readonly gestionContractualCrud: GestionContractualCrudService;
 
   constructor(private readonly configService: ConfigService) {
-    this.gestionContractualCrud = createAxiosInstance(
+    this.gestionContractualCrud = new GestionContractualCrudService(
       this.configService,
-      'GESTION_CONTRACTUAL_CRUD_SERVICE',
     );
   }
 
@@ -22,21 +24,21 @@ export class TablerosService {
   // por el CRUD en GET tableros/contratos.
   async getContratos(query: ContratosTableroQueryDto): Promise<any[]> {
     try {
-      const response = await fetchWithRetry(() =>
-        this.gestionContractualCrud.get<StandardResponse<any[]>>(
+      const response = validarRespuesta(
+        await this.gestionContractualCrud.get<StandardResponse<any[]>>(
           RECURSOS_CRUD.tablerosContratos,
-          { params: { vigencia_id: query.vigencia_id } },
+          { params: { vigencia_id: query.vigencia_id }, reintentos: true },
         ),
       );
       // Sin contratos el CRUD responde Data: []; otra forma es una falla, no un tablero vacío
-      if (!Array.isArray(response.data?.Data)) {
+      if (!Array.isArray(response?.Data)) {
         throw new Error('Respuesta inválida de tableros/contratos');
       }
-      return response.data.Data;
+      return response.Data;
     } catch (error) {
       // Error HTTP del CRUD (400, 500...): se propaga tal cual.
-      if (axios.isAxiosError(error) && error.response) {
-        throw new HttpException(error.response.data, error.response.status);
+      if (error instanceof ErrorServicio && error.respondio) {
+        throw new HttpException(error.data, error.status);
       }
 
       const message = error instanceof Error ? error.message : String(error);

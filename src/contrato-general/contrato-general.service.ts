@@ -8,7 +8,6 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios, { AxiosInstance } from 'axios';
 import { chunk, flatten } from 'lodash';
 import {
   PaginatedResponse,
@@ -19,7 +18,13 @@ import {
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
 import { datos } from './conf';
 import { ParametroService } from '../parametro/parametro.service';
-import { createAxiosInstance, fetchWithRetry } from 'src/utils/axios-utils';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import { ProveedoresMidService } from '../services/proveedores-mid.service';
+import { RespuestaServicio } from '../services/servicio-http.base';
+import {
+  ErrorServicio,
+  validarRespuesta,
+} from '../services/respuesta-servicio';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 import { environment } from 'src/environments/environment';
 import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
@@ -27,16 +32,17 @@ import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
 @Injectable()
 export class ContratoGeneralService {
   private readonly logger = new Logger(ContratoGeneralService.name);
-  private readonly gestionContractualCrud: AxiosInstance;
+  private readonly gestionContractualCrud: GestionContractualCrudService;
+  private readonly proveedoresMid: ProveedoresMidService;
 
   constructor(
     private readonly configService: ConfigService,
-    private readonly parametrosCrud: ParametroService
+    private readonly parametrosCrud: ParametroService,
   ) {
-    this.gestionContractualCrud = createAxiosInstance(
+    this.gestionContractualCrud = new GestionContractualCrudService(
       this.configService,
-      'GESTION_CONTRACTUAL_CRUD_SERVICE',
     );
+    this.proveedoresMid = new ProveedoresMidService(this.configService);
   }
 
   private readonly parameterMap = {
@@ -59,32 +65,32 @@ export class ContratoGeneralService {
     tipo_persona_id: 132,
   } as const;
 
-
   async consultarInfoContrato(id: number): Promise<any> {
     try {
-      const response = await fetchWithRetry(() =>
-        this.gestionContractualCrud.get<ContratoResponse>(
+      const response = validarRespuesta(
+        await this.gestionContractualCrud.get<ContratoResponse>(
           `${RECURSOS_CRUD.contratoGeneral}/${id}`,
+          { reintentos: true },
         ),
       );
 
-      if (!response.data?.Data) {
+      if (!response?.Data) {
         this.logger.warn(`Respuesta inválida para el contrato ${id}`);
         throw new NotFoundException(
           `Contrato general con ID ${id} no encontrado o respuesta inválida`,
         );
       }
 
-      return response.data.Data;
+      return response.Data;
     } catch (error: any) {
-      if (axios.isAxiosError(error)) {
-        if (error.response?.status === 404) {
+      if (error instanceof ErrorServicio) {
+        if (error.status === 404) {
           throw new NotFoundException(
             `Contrato general con ID ${id} no encontrado`,
           );
         }
         this.logger.error(
-          `Error al consultar el contrato ${id}: ${JSON.stringify(error.response?.data)}`,
+          `Error al consultar el contrato ${id}: ${JSON.stringify(error.data)}`,
         );
       }
       throw new InternalServerErrorException(
@@ -97,10 +103,11 @@ export class ContratoGeneralService {
     Map<number, Map<number, ParametroBase>>
   > {
     const tipoParametroId = new Array(Object.values(this.parameterMap))[0];
-    
-    const tipoParametroIds = tipoParametroId.map(t => t.toString())
-    
-    const parametros = await this.parametrosCrud.getParametrosIndexados(tipoParametroIds);
+
+    const tipoParametroIds = tipoParametroId.map((t) => t.toString());
+
+    const parametros =
+      await this.parametrosCrud.getParametrosIndexados(tipoParametroIds);
 
     return parametros;
   }
@@ -140,7 +147,8 @@ export class ContratoGeneralService {
               : (contratoTransformado.estados.estado_parametro_id =
                   estadoParametroMap.get(
                     contratoTransformado.estados.estado_parametro_id,
-                  )?.Nombre ?? contratoTransformado.estados.estado_parametro_id);
+                  )?.Nombre ??
+                  contratoTransformado.estados.estado_parametro_id);
           }
         }
 
@@ -157,7 +165,8 @@ export class ContratoGeneralService {
               : (contratoTransformado.contratista.tipo_persona_id =
                   tipoPersonaMap.get(
                     contratoTransformado.contratista.tipo_persona_id,
-                  )?.Nombre ?? contratoTransformado.contratista.tipo_persona_id);
+                  )?.Nombre ??
+                  contratoTransformado.contratista.tipo_persona_id);
           }
         }
 
@@ -336,13 +345,14 @@ export class ContratoGeneralService {
 
       this.logger.log(`Consultando contratos generales en ${url}`);
 
-      const response = await fetchWithRetry(() =>
-        this.gestionContractualCrud.get<PaginatedResponse<any>>(baseUrl, {
+      const response = validarRespuesta(
+        await this.gestionContractualCrud.get<PaginatedResponse<any>>(baseUrl, {
           params,
+          reintentos: true,
         }),
       );
 
-      if (!response.data?.Data) {
+      if (!response?.Data) {
         this.logger.warn('Respuesta inválida al consultar contratos generales');
         throw new NotFoundException('Contratos generales no encontrados');
       }
@@ -350,7 +360,7 @@ export class ContratoGeneralService {
       const cacheParametros = await this.cargarCacheParametros();
 
       const BATCH_SIZE = 25;
-      const batches = chunk(response.data.Data, BATCH_SIZE);
+      const batches = chunk(response.Data, BATCH_SIZE);
 
       const results = await Promise.all(
         batches.map((batch) =>
@@ -358,18 +368,16 @@ export class ContratoGeneralService {
         ),
       );
 
-      const metadata: ResponseMetadata = response.data.Metadata || {
-        total: response.data.Data.length,
+      const metadata: ResponseMetadata = response.Metadata || {
+        total: response.Data.length,
         limit: queryParams.limit || 10,
         offset: queryParams.offset || 0,
         currentPage:
           Math.floor((queryParams.offset || 0) / (queryParams.limit || 10)) + 1,
-        totalPages: Math.ceil(
-          response.data.Data.length / (queryParams.limit || 10),
-        ),
+        totalPages: Math.ceil(response.Data.length / (queryParams.limit || 10)),
         hasNextPage:
           (queryParams.offset || 0) + (queryParams.limit || 10) <
-          response.data.Data.length,
+          response.Data.length,
         hasPreviousPage: (queryParams.offset || 0) > 0,
       };
 
@@ -413,13 +421,14 @@ export class ContratoGeneralService {
 
       this.logger.log(`Consultando contratos generales en ${url}`);
 
-      const response = await fetchWithRetry(() =>
-        this.gestionContractualCrud.get<PaginatedResponse<any>>(baseUrl, {
+      const response = validarRespuesta(
+        await this.gestionContractualCrud.get<PaginatedResponse<any>>(baseUrl, {
           params,
+          reintentos: true,
         }),
       );
 
-      if (!response.data?.Data) {
+      if (!response?.Data) {
         this.logger.warn('Respuesta inválida al consultar contratos generales');
         throw new NotFoundException('Contratos generales no encontrados');
       }
@@ -427,7 +436,7 @@ export class ContratoGeneralService {
       const cacheParametros = await this.cargarCacheParametros();
 
       const BATCH_SIZE = 25;
-      const batches = chunk(response.data.Data, BATCH_SIZE);
+      const batches = chunk(response.Data, BATCH_SIZE);
 
       const results = await Promise.all(
         batches.map((batch) =>
@@ -435,18 +444,16 @@ export class ContratoGeneralService {
         ),
       );
 
-      const metadata: ResponseMetadata = response.data.Metadata || {
-        total: response.data.Data.length,
+      const metadata: ResponseMetadata = response.Metadata || {
+        total: response.Data.length,
         limit: queryParams.limit || 10,
         offset: queryParams.offset || 0,
         currentPage:
           Math.floor((queryParams.offset || 0) / (queryParams.limit || 10)) + 1,
-        totalPages: Math.ceil(
-          response.data.Data.length / (queryParams.limit || 10),
-        ),
+        totalPages: Math.ceil(response.Data.length / (queryParams.limit || 10)),
         hasNextPage:
           (queryParams.offset || 0) + (queryParams.limit || 10) <
-          response.data.Data.length,
+          response.Data.length,
         hasPreviousPage: (queryParams.offset || 0) > 0,
       };
 
@@ -506,15 +513,11 @@ export class ContratoGeneralService {
 
   private async consultarProveedor(id: number): Promise<string | null> {
     try {
-      const endpoint: string = this.configService.get<string>(
-        'PROVEEDORES_MID_SERVICE',
+      const data = validarRespuesta(
+        await this.proveedoresMid.get<ContratoResponse>(
+          `contratistas?id=${id}`,
+        ),
       );
-      if (!endpoint) {
-        this.logger.error('No se ha configurado el endpoint de proveedores');
-        throw new Error('No se ha configurado el endpoint de proveedores');
-      }
-      const url = `${endpoint}contratistas?id=${id}`;
-      const { data } = await axios.get<ContratoResponse>(url);
       return data.Data.proveedor.nombre_completo_proveedor;
     } catch (error) {
       console.error('Error en consultarProveedor:', error);
@@ -525,13 +528,12 @@ export class ContratoGeneralService {
   // Información de contratos generales por unidad y vigencia
   async obtenerConteo(body: any, endpoint: string): Promise<any> {
     try {
-      const urlGestionContractualCrud: string = this.configService.get<string>(
-        'GESTION_CONTRACTUAL_CRUD_SERVICE',
+      const data = validarRespuesta(
+        await this.gestionContractualCrud.post<any>(
+          `${RECURSOS_CRUD.contratoGeneral}/${endpoint}`,
+          body,
+        ),
       );
-
-      const base = urlGestionContractualCrud.replace(/\/$/, '');
-      const url = `${base}/${RECURSOS_CRUD.contratoGeneral}/${endpoint}`;
-      const { data } = await axios.post<any>(url, body);
 
       // El CRUD responde Status como número en los éxitos y como texto en los errores.
       if (!data.Success || Number(data.Status) !== 200) {
@@ -599,7 +601,9 @@ export class ContratoGeneralService {
         throw new Error('El campo estado es requerido');
       }
 
-      const formato = await this.obtenerFormatoNumero(Number(unidad_ejecutora_id));
+      const formato = await this.obtenerFormatoNumero(
+        Number(unidad_ejecutora_id),
+      );
       if (!formato || formato.prefijo == null || formato.sufijo == null) {
         throw new Error('Unidad ejecutora invalida');
       }
@@ -629,7 +633,9 @@ export class ContratoGeneralService {
       const mapaParametros = await this.parametrosCrud.getParametrosIndexados([
         String(this.parameterMap.unidad_ejecutora_id),
       ]);
-      const unidadesMap = mapaParametros?.get(this.parameterMap.unidad_ejecutora_id);
+      const unidadesMap = mapaParametros?.get(
+        this.parameterMap.unidad_ejecutora_id,
+      );
       const parametro = unidadesMap?.get(id);
 
       if (parametro) {
@@ -658,7 +664,11 @@ export class ContratoGeneralService {
     estado: number,
   ): Promise<number> {
     const conteo = await this.obtenerConteo(
-      { unidad_ejecutora_id: unidadEjecutoraId, vigencia_id: vigenciaId, estado },
+      {
+        unidad_ejecutora_id: unidadEjecutoraId,
+        vigencia_id: vigenciaId,
+        estado,
+      },
       'conteo-numero-contrato',
     );
     if (!Number.isInteger(conteo) || conteo < 0) {
@@ -681,7 +691,7 @@ export class ContratoGeneralService {
       numeroContrato = await this.asignarNumero(contrato);
     }
 
-    const { data } = await this.escribirCrud(() =>
+    const data = await this.escribirCrud(() =>
       this.gestionContractualCrud.post(`${RECURSOS_CRUD.estadoContrato}/`, {
         ...cambio,
         contrato_general_id: { id },
@@ -691,7 +701,7 @@ export class ContratoGeneralService {
   }
 
   private async leerContratoCrud(id: number): Promise<any> {
-    const { data } = await this.escribirCrud(() =>
+    const data = await this.escribirCrud(() =>
       this.gestionContractualCrud.get(`${RECURSOS_CRUD.contratoGeneral}/${id}`),
     );
     if (!data?.Data) {
@@ -732,7 +742,8 @@ export class ContratoGeneralService {
         return numero;
       } catch (error) {
         const choque =
-          error instanceof HttpException && error.getStatus() === HttpStatus.CONFLICT;
+          error instanceof HttpException &&
+          error.getStatus() === HttpStatus.CONFLICT;
         if (!choque || intento > 0) throw error;
         const recontado =
           (await this.contarNumeros(unidad, vigenciaId, suscrito)) + 1;
@@ -751,12 +762,14 @@ export class ContratoGeneralService {
   }
 
   // Los errores HTTP del CRUD se propagan con su status y su cuerpo.
-  private async escribirCrud<T>(peticion: () => Promise<T>): Promise<T> {
+  private async escribirCrud<T = any>(
+    peticion: () => Promise<RespuestaServicio<T>>,
+  ): Promise<T> {
     try {
-      return await peticion();
+      return validarRespuesta(await peticion());
     } catch (error) {
-      if (axios.isAxiosError(error) && error.response) {
-        throw new HttpException(error.response.data, error.response.status);
+      if (error instanceof ErrorServicio && error.respondio) {
+        throw new HttpException(error.data, error.status);
       }
       throw error;
     }

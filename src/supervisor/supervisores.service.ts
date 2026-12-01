@@ -5,10 +5,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios, { AxiosInstance } from 'axios';
 import { EspaciosFisicosService } from '../espacios-fisicos/espacios-fisicos.service';
 import { firstValueFrom } from 'rxjs';
-import { createAxiosInstance, fetchWithRetry } from 'src/utils/axios-utils';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import { OrdenadorSupervisorMidService } from '../services/ordenador-supervisor-mid.service';
+import {
+  ErrorServicio,
+  validarRespuesta,
+} from '../services/respuesta-servicio';
 import { aQueryCrud } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 
@@ -55,28 +59,26 @@ interface SupervisorMID {
 @Injectable()
 export class SupervisoresService {
   private readonly logger = new Logger(SupervisoresService.name);
-  private readonly axiosInstance: AxiosInstance;
-  private readonly supervisoresOrdenadoresMidAxiosInstance: AxiosInstance;
+  private readonly gestionContractualCrud: GestionContractualCrudService;
+  private readonly ordenadorSupervisorMid: OrdenadorSupervisorMidService;
 
   constructor(
     private configService: ConfigService,
     private espaciosFisicosService: EspaciosFisicosService,
   ) {
-    this.axiosInstance = createAxiosInstance(
+    this.gestionContractualCrud = new GestionContractualCrudService(
       this.configService,
-      'GESTION_CONTRACTUAL_CRUD_SERVICE'
     );
 
-    this.supervisoresOrdenadoresMidAxiosInstance = createAxiosInstance(
+    this.ordenadorSupervisorMid = new OrdenadorSupervisorMidService(
       this.configService,
-      'ORDENADOR_SUPERVISOR_MID_SERVICE',
-    )
+    );
   }
 
   async consultarInfoSupervisorContrato(id: number): Promise<any> {
     try {
-      const response = await fetchWithRetry(() =>
-        this.axiosInstance.get<SupervisorResponse>(
+      const response = validarRespuesta(
+        await this.gestionContractualCrud.get<SupervisorResponse>(
           `${RECURSOS_CRUD.supervisor}/`,
           {
             params: {
@@ -86,31 +88,33 @@ export class SupervisoresService {
               ),
               limit: '0',
             },
+            reintentos: true,
           },
         ),
       );
 
-      if (!response.data?.Data) {
+      if (!response?.Data) {
         this.logger.warn(`Respuesta inválida para el contrato ${id}`);
         throw new NotFoundException(
           `No se ha encontrado info del supervisor para el contrato con ID ${id} o respuesta inválida`,
         );
       }
 
-      const supervisoresBase = response.data.Data;
+      const supervisoresBase = response.Data;
 
       const supervisoresDetalle = await Promise.all(
         supervisoresBase.map(async (supervisorBase) => {
           try {
-            const supervisorDetalleResponse = await fetchWithRetry(() =>
-              this.supervisoresOrdenadoresMidAxiosInstance.get<SupervisorMIDResponse>(
+            const supervisorDetalleResponse = validarRespuesta(
+              await this.ordenadorSupervisorMid.get<SupervisorMIDResponse>(
                 `/supervisores/documento?documento=${supervisorBase.documento}`,
+                { reintentos: true },
               ),
             );
 
             if (
-              !supervisorDetalleResponse.data?.Data ||
-              !Array.isArray(supervisorDetalleResponse.data.Data)
+              !supervisorDetalleResponse?.Data ||
+              !Array.isArray(supervisorDetalleResponse.Data)
             ) {
               this.logger.warn(
                 `Respuesta inválida al consultar detalles del supervisor con documento ${supervisorBase.documento}`,
@@ -129,7 +133,7 @@ export class SupervisoresService {
 
             // El MF ya no escribe dependencia_legado: la franja se busca por el legado,
             // luego por el nombre en Oikos y, si el supervisor tiene una sola, esa.
-            const franjas = supervisorDetalleResponse.data.Data;
+            const franjas = supervisorDetalleResponse.Data;
             const supervisorDetalle =
               franjas.find(
                 (franja) =>
@@ -153,13 +157,16 @@ export class SupervisoresService {
 
             // La sede sale de la dependencia en Oikos si tiene una sola; si no, del legado.
             const sedeUnica =
-              dependencia?.sedes.length === 1 ? dependencia.sedes[0].nombre : '';
+              dependencia?.sedes.length === 1
+                ? dependencia.sedes[0].nombre
+                : '';
 
             return {
               ...supervisorBase,
               cargo_supervisor: supervisorDetalle.cargo,
               nombre_supervisor: supervisorDetalle.nombre,
-              sede: sedeUnica || supervisorBase.sede_legado || 'Sede no encontrada',
+              sede:
+                sedeUnica || supervisorBase.sede_legado || 'Sede no encontrada',
               dependencia:
                 dependencia?.nombre ||
                 supervisorBase.dependencia_legado ||
@@ -190,14 +197,14 @@ export class SupervisoresService {
       if (error instanceof NotFoundException) {
         throw error;
       }
-      if (axios.isAxiosError(error)) {
-        if (error.response?.status === 404) {
+      if (error instanceof ErrorServicio) {
+        if (error.status === 404) {
           throw new NotFoundException(
             `Info de supervisores para el contrato con ID ${id} no encontrado`,
           );
         }
         this.logger.error(
-          `Error al consultar el contrato ${id}: ${JSON.stringify(error.response?.data)}`,
+          `Error al consultar el contrato ${id}: ${JSON.stringify(error.data)}`,
         );
       }
       throw new InternalServerErrorException(

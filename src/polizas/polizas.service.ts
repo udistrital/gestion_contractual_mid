@@ -1,12 +1,21 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
-import { createAxiosInstance, fetchWithRetry } from 'src/utils/axios-utils';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import { MetodoHttp, OpcionesSolicitud } from '../services/servicio-http.base';
+import {
+  ErrorServicio,
+  validarRespuesta,
+} from '../services/respuesta-servicio';
 import {
   aCuerpoCrud,
   aFormaConsumidores,
   aQueryCrud,
 } from '../utils/query-crud.utils';
+
+interface PeticionCrud extends OpcionesSolicitud {
+  method: MetodoHttp;
+  url: string;
+}
 
 export interface RespuestaCrud {
   status: number;
@@ -19,20 +28,19 @@ export interface RespuestaCrud {
 @Injectable()
 export class PolizasService {
   private readonly logger = new Logger(PolizasService.name);
-  private readonly gestionContractualCrud: AxiosInstance;
+  private readonly gestionContractualCrud: GestionContractualCrudService;
 
   constructor(private readonly configService: ConfigService) {
-    this.gestionContractualCrud = createAxiosInstance(
+    this.gestionContractualCrud = new GestionContractualCrudService(
       this.configService,
-      'GESTION_CONTRACTUAL_CRUD_SERVICE'
-    )
+    );
   }
 
   consultar(ruta: string, params: Record<string, any>): Promise<RespuestaCrud> {
     const { query, sortBy, orderBy, limit, offset } = params;
     return this.reenviar(
       {
-        method: 'GET',
+        method: 'get',
         url: ruta,
         params: {
           ...aQueryCrud(this.leerFiltro(query), { sortBy, orderBy }),
@@ -46,9 +54,9 @@ export class PolizasService {
 
   crear(ruta: string, body: any): Promise<RespuestaCrud> {
     return this.reenviar({
-      method: 'POST',
+      method: 'post',
       url: ruta,
-      data: aCuerpoCrud(body),
+      payload: aCuerpoCrud(body),
     });
   }
 
@@ -103,20 +111,23 @@ export class PolizasService {
   }
 
   private mensajeDeError(error: unknown): string {
-    const respuesta = error instanceof HttpException ? error.getResponse() : null;
-    return (respuesta as any)?.Message ?? (error as Error)?.message ?? String(error);
+    const respuesta =
+      error instanceof HttpException ? error.getResponse() : null;
+    return (
+      (respuesta as any)?.Message ?? (error as Error)?.message ?? String(error)
+    );
   }
 
   actualizar(ruta: string, id: number, body: any): Promise<RespuestaCrud> {
     return this.reenviar({
-      method: 'PUT',
+      method: 'put',
       url: `${ruta}/${id}`,
-      data: aCuerpoCrud(body),
+      payload: aCuerpoCrud(body),
     });
   }
 
   eliminar(ruta: string, id: number): Promise<RespuestaCrud> {
-    return this.reenviar({ method: 'DELETE', url: `${ruta}/${id}` });
+    return this.reenviar({ method: 'delete', url: `${ruta}/${id}` });
   }
 
   private leerFiltro(query?: string): Record<string, unknown> {
@@ -153,29 +164,29 @@ export class PolizasService {
   // Solo los GET se reintentan: repetir un POST/PUT/DELETE podría duplicar
   // escrituras en el CRUD.
   private async reenviar(
-    config: AxiosRequestConfig,
+    { method, url, ...opciones }: PeticionCrud,
     reintentar = false,
   ): Promise<RespuestaCrud> {
     try {
-      const response = reintentar
-        ? await fetchWithRetry(() =>
-            this.gestionContractualCrud.request(config),
-          )
-        : await this.gestionContractualCrud.request(config);
+      const respuesta = await this.gestionContractualCrud.enviar(method, url, {
+        ...opciones,
+        reintentos: reintentar,
+      });
+      const data = validarRespuesta(respuesta);
 
       return {
-        status: response.status,
-        body: this.aRespuestaConsumidores(response.data),
+        status: respuesta.status,
+        body: this.aRespuestaConsumidores(data),
       };
     } catch (error) {
       // Error HTTP del CRUD (400, 404, 500...): se propaga tal cual.
-      if (axios.isAxiosError(error) && error.response) {
-        throw new HttpException(error.response.data, error.response.status);
+      if (error instanceof ErrorServicio && error.respondio) {
+        throw new HttpException(error.data, error.status);
       }
 
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(
-        `Error al consultar gestion_contractual_crud (${config.method} ${config.url}): ${message}`,
+        `Error al consultar gestion_contractual_crud (${method.toUpperCase()} ${url}): ${message}`,
       );
 
       throw new HttpException(
@@ -189,5 +200,4 @@ export class PolizasService {
       );
     }
   }
-
 }

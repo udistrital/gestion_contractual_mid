@@ -5,9 +5,20 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios, { AxiosError } from 'axios';
-import { HttpService } from '@nestjs/axios';
-import { catchError, forkJoin, map, Observable, of, throwError } from 'rxjs';
+import {
+  catchError,
+  defer,
+  forkJoin,
+  map,
+  Observable,
+  of,
+  throwError,
+} from 'rxjs';
+import { OikosService } from '../services/oikos.service';
+import {
+  ErrorServicio,
+  validarRespuesta,
+} from '../services/respuesta-servicio';
 import {
   AsignacionDependenciaResponse,
   DependenciaConSedes,
@@ -19,21 +30,23 @@ import {
 @Injectable()
 export class EspaciosFisicosService {
   private readonly logger = new Logger(EspaciosFisicosService.name);
-  private readonly baseUrl: string;
+  private readonly oikos: OikosService;
   private readonly idSedeOikos: number;
 
-  constructor(
-    private readonly configService: ConfigService,
-    private readonly httpService: HttpService,
-  ) {
-    this.baseUrl = this.configService.get<string>(
-      'oikos.espaciosFisicosEndpoint',
-    );
-    this.idSedeOikos = this.configService.get<number>('oikos.idSedeOikos');
-
-    if (!this.baseUrl) {
+  constructor(private readonly configService: ConfigService) {
+    if (!this.configService.get<string>('oikos.espaciosFisicosEndpoint')) {
       throw new Error('La URL base de Oikos no está configurada');
     }
+    this.oikos = new OikosService(this.configService);
+    this.idSedeOikos = this.configService.get<number>('oikos.idSedeOikos');
+  }
+
+  // GET a Oikos por la capa de servicios. Emite { data } como lo hacía
+  // HttpService y falla con ErrorServicio si Oikos no responde 2xx.
+  private consultarOikos<T>(endpoint: string): Observable<{ data: T }> {
+    return defer(() => this.oikos.get<T>(endpoint)).pipe(
+      map((respuesta) => ({ data: validarRespuesta(respuesta) })),
+    );
   }
 
   obtenerSedePorId(id: string): Observable<SedeResponse> {
@@ -43,7 +56,7 @@ export class EspaciosFisicosService {
       limit: '1',
     });
 
-    return this.httpService.get<SedeResponse>(url).pipe(
+    return this.consultarOikos<SedeResponse>(url).pipe(
       map((response) => {
         if (!response.data) {
           this.logger.warn(`No se encontró la sede con ID ${id}`);
@@ -68,7 +81,7 @@ export class EspaciosFisicosService {
       limit: '0',
     });
 
-    return this.httpService.get<SedeResponse[]>(url).pipe(
+    return this.consultarOikos<SedeResponse[]>(url).pipe(
       map((response) =>
         // Oikos responde [{}] cuando no hay resultados.
         (response.data ?? [])
@@ -94,7 +107,7 @@ export class EspaciosFisicosService {
    * que están entre las sedes activas.
    */
   obtenerDependenciaPorId(id: string): Observable<DependenciaConSedes> {
-    const asignaciones$ = this.httpService.get<AsignacionDependenciaResponse[]>(
+    const asignaciones$ = this.consultarOikos<AsignacionDependenciaResponse[]>(
       this.buildUrl('asignacion_espacio_fisico_dependencia', {
         query: `DependenciaId:${id},Activo:true`,
         fields: 'Id,DependenciaId,EspacioFisicoId',
@@ -102,21 +115,19 @@ export class EspaciosFisicosService {
       }),
     );
     // Sin sedes activas la dependencia sale sin sedes, no como error.
-    const sedes$ = this.httpService
-      .get<SedeResponse[]>(
-        this.buildUrl('espacio_fisico', {
-          query: `TipoEspacioFisicoId:${this.idSedeOikos},Activo:true`,
-          fields: 'Id,Nombre',
-          limit: '0',
-        }),
-      )
-      .pipe(
-        catchError((error) =>
-          axios.isAxiosError(error) && error.response?.status === 404
-            ? of({ data: [] as SedeResponse[] })
-            : throwError(() => error),
-        ),
-      );
+    const sedes$ = this.consultarOikos<SedeResponse[]>(
+      this.buildUrl('espacio_fisico', {
+        query: `TipoEspacioFisicoId:${this.idSedeOikos},Activo:true`,
+        fields: 'Id,Nombre',
+        limit: '0',
+      }),
+    ).pipe(
+      catchError((error) =>
+        error instanceof ErrorServicio && error.status === 404
+          ? of({ data: [] as SedeResponse[] })
+          : throwError(() => error),
+      ),
+    );
 
     return forkJoin([asignaciones$, sedes$]).pipe(
       map(([asignaciones, sedes]) => {
@@ -159,7 +170,7 @@ export class EspaciosFisicosService {
       limit: '0',
     });
 
-    return this.httpService.get<SedeResponse[]>(url).pipe(
+    return this.consultarOikos<SedeResponse[]>(url).pipe(
       map((response) => {
         if (!response.data?.length) {
           this.logger.warn('No se encontraron sedes activas');
@@ -183,7 +194,7 @@ export class EspaciosFisicosService {
       limit: '0',
     });
 
-    return this.httpService.get<DependenciaResponse[]>(url).pipe(
+    return this.consultarOikos<DependenciaResponse[]>(url).pipe(
       map((response) => {
         if (!response.data?.length) {
           this.logger.warn(
@@ -218,32 +229,31 @@ export class EspaciosFisicosService {
   }
 
   /**
-   * Construye la URL con los parámetros necesarios
+   * Construye el endpoint con los parámetros necesarios. El host lo agrega la
+   * capa de servicios.
    */
   private buildUrl(path: string, params: Record<string, string>): string {
     const queryParams = new URLSearchParams(params).toString();
-    return `${this.baseUrl}${path}?${queryParams}`;
+    return `${path}?${queryParams}`;
   }
 
   /**
    * Maneja los errores de las peticiones HTTP y del negocio
    */
-  private handleError = (error: Error | AxiosError) => {
+  private handleError = (error: Error | ErrorServicio) => {
     // Si es un NotFoundException propio, lo propagamos
     if (error instanceof NotFoundException) {
       return throwError(() => error);
     }
 
-    // Si es un error de Axios
-    if (axios.isAxiosError(error)) {
+    // Si es un error de la petición a Oikos
+    if (error instanceof ErrorServicio) {
       this.logger.error(`Error en la petición HTTP: ${error.message}`);
-      if (error.response?.data) {
-        this.logger.error(
-          `Detalles del error: ${JSON.stringify(error.response.data)}`,
-        );
+      if (error.data) {
+        this.logger.error(`Detalles del error: ${JSON.stringify(error.data)}`);
       }
 
-      if (error.response?.status === 404) {
+      if (error.status === 404) {
         return throwError(() => new NotFoundException('Recurso no encontrado'));
       }
 

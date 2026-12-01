@@ -5,8 +5,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios, { AxiosInstance } from 'axios';
-import { createAxiosInstance, fetchWithRetry } from 'src/utils/axios-utils';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import { OrdenadorSupervisorMidService } from '../services/ordenador-supervisor-mid.service';
+import {
+  ErrorServicio,
+  validarRespuesta,
+} from '../services/respuesta-servicio';
 
 interface ContratoResponse {
   Status: string;
@@ -16,46 +20,46 @@ interface ContratoResponse {
 @Injectable()
 export class OrdenadoresService {
   private readonly logger = new Logger(OrdenadoresService.name);
-  private readonly axiosInstance: AxiosInstance;
-  private readonly supervisoresOrdenadoresMidAxiosInstance: AxiosInstance;
+  private readonly gestionContractualCrud: GestionContractualCrudService;
+  private readonly ordenadorSupervisorMid: OrdenadorSupervisorMidService;
 
   constructor(private readonly configService: ConfigService) {
-    this.axiosInstance = createAxiosInstance(
+    this.gestionContractualCrud = new GestionContractualCrudService(
       this.configService,
-      'GESTION_CONTRACTUAL_CRUD_SERVICE'
-    )
-    this.supervisoresOrdenadoresMidAxiosInstance = createAxiosInstance(
+    );
+    this.ordenadorSupervisorMid = new OrdenadorSupervisorMidService(
       this.configService,
-      'ORDENADOR_SUPERVISOR_MID_SERVICE'
     );
   }
 
   async consultarInfoSupervisorContrato(id: number): Promise<any> {
     try {
-      const response = await fetchWithRetry(() =>
-        this.axiosInstance.get<ContratoResponse>(
+      const response = validarRespuesta(
+        await this.gestionContractualCrud.get<ContratoResponse>(
           `ordenador-contrato/contrato/${id}`,
+          { reintentos: true },
         ),
       );
 
-      if (!response.data?.Data) {
+      if (!response?.Data) {
         this.logger.warn(`Respuesta inválida para el contrato ${id}`);
         throw new NotFoundException(
           `No se ha encontrado info del supervisor para el contrato con ID ${id} o respuesta inválida`,
         );
       }
 
-      const ordenaodorBase = response.data.Data;
+      const ordenaodorBase = response.Data;
 
-      const ordenadorDetalleResponse = await fetchWithRetry(() =>
-        this.supervisoresOrdenadoresMidAxiosInstance.get<ContratoResponse>(
+      const ordenadorDetalleResponse = validarRespuesta(
+        await this.ordenadorSupervisorMid.get<ContratoResponse>(
           `/rol-ordenador/actual?rol=${ordenaodorBase.ordenador_argo_id}`,
+          { reintentos: true },
         ),
       );
 
       if (
-        !ordenadorDetalleResponse.data?.Data ||
-        !Array.isArray(ordenadorDetalleResponse.data.Data)
+        !ordenadorDetalleResponse?.Data ||
+        !Array.isArray(ordenadorDetalleResponse.Data)
       ) {
         this.logger.warn(
           `Respuesta inválida al consultar detalles del supervisor con documento ${ordenaodorBase.documento}`,
@@ -65,7 +69,7 @@ export class OrdenadoresService {
         );
       }
 
-      const ordenadorData = ordenadorDetalleResponse.data.Data[0];
+      const ordenadorData = ordenadorDetalleResponse.Data[0];
 
       const ordenadorCompleto = {
         id: ordenaodorBase.id,
@@ -78,14 +82,14 @@ export class OrdenadoresService {
 
       return ordenadorCompleto;
     } catch (error: any) {
-      if (axios.isAxiosError(error)) {
-        if (error.response?.status === 404) {
+      if (error instanceof ErrorServicio) {
+        if (error.status === 404) {
           throw new NotFoundException(
             `Info de supervisor para el contrato con ID ${id} no encontrado`,
           );
         }
         this.logger.error(
-          `Error al consultar el contrato ${id}: ${JSON.stringify(error.response?.data)}`,
+          `Error al consultar el contrato ${id}: ${JSON.stringify(error.data)}`,
         );
       }
       throw new InternalServerErrorException(

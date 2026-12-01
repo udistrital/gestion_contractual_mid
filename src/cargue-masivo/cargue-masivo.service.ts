@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { aCuerpoCrud } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
 
 @Injectable()
 export class CargueMasivoService {
@@ -10,7 +11,8 @@ export class CargueMasivoService {
   crearEstructura(base64data: string, complement: Object): any {
     return {
       base64data: base64data,
-      service: this.configService.get<string>('GESTION_CONTRACTUAL_CRUD_SERVICE'),
+      // El serverless llama al CRUD con service + endpoint: va con su versión.
+      service: new GestionContractualCrudService(this.configService).urlBase(),
       endpoint: RECURSOS_CRUD.especificacionTecnica,
       complement: aCuerpoCrud(complement),
       structure: {
