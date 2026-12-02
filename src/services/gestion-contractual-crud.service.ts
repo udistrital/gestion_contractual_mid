@@ -16,6 +16,12 @@ export class GestionContractualCrudService extends ServicioHttpBase {
       version: 'v1',
       timeout: 5000,
     });
+    // Sin la variable el MID no arranca, como con createAxiosInstance.
+    if (!configService.get<string>('GESTION_CONTRACTUAL_CRUD_SERVICE')) {
+      throw new Error(
+        'Configuración faltante para GESTION_CONTRACTUAL_CRUD_SERVICE',
+      );
+    }
   }
 
   // Base con versión y barra final, para el serverless de cargue masivo, que

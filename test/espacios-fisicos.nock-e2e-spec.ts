@@ -69,7 +69,6 @@ describe('Espacios físicos y supervisores (e2e con nock)', () => {
           load: [
             () => ({
               GESTION_CONTRACTUAL_CRUD_SERVICE: `${CRUD}/`,
-              // Sin versión: la capa de servicios agrega /v1 (ver SERVICIOS).
               ORDENADOR_SUPERVISOR_MID_SERVICE: `${SUPERVISORES_MID}/`,
               PARAMETROS_CRUD_SERVICE: 'http://parametros.test/v1/',
             }),
@@ -225,7 +224,7 @@ describe('Espacios físicos y supervisores (e2e con nock)', () => {
         });
     const supervisoresMid = () =>
       nock(SUPERVISORES_MID)
-        .get('/v1/supervisores/documento')
+        .get('/supervisores/documento')
         .query({ documento: '1000000005' })
         .reply(200, {
           Status: '200',
@@ -297,7 +296,7 @@ describe('Espacios físicos y supervisores (e2e con nock)', () => {
         supervisor({ dependencia_legado: '', sede_legado: '' }),
       ]);
       nock(SUPERVISORES_MID)
-        .get('/v1/supervisores/documento')
+        .get('/supervisores/documento')
         .query({ documento: '1000000005' })
         .reply(200, {
           Status: '200',

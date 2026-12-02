@@ -11,6 +11,10 @@ export class ParametrosCrudService extends ServicioHttpBase {
       version: 'v1',
       timeout: 5000,
     });
+    // Sin la variable el MID no arranca, como con createAxiosInstance.
+    if (!configService.get<string>('PARAMETROS_CRUD_SERVICE')) {
+      throw new Error('Configuración faltante para PARAMETROS_CRUD_SERVICE');
+    }
   }
 
   get<T = any>(endpoint: string, opciones: OpcionesSolicitud = {}) {
