@@ -19,7 +19,15 @@ describe('AmparosContratosController (e2e)', () => {
         ConfigModule.forRoot({
           isGlobal: true,
           ignoreEnvFile: true,
-          load: [() => ({ PARAMETROS_CRUD_SERVICE: 'http://parametros.test/v1/' })],
+          load: [
+            () => ({
+              PARAMETROS_CRUD_SERVICE: 'http://parametros.test/v1/',
+              // ServiciosModule crea todos los servicios externos: sin estas
+              // variables el MID no arranca.
+              GESTION_CONTRACTUAL_CRUD_SERVICE: 'http://crud.test/v1/',
+              ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test/',
+            }),
+          ],
         }),
         CacheModule.register({ isGlobal: true, ttl: 14400000 }),
         AmparosContratosModule,

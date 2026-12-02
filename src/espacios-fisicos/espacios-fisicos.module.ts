@@ -2,16 +2,13 @@ import { Module } from '@nestjs/common';
 import { EspaciosFisicosService } from './espacios-fisicos.service';
 import { EspaciosFisicosController } from './espacios-fisicos.controller';
 import { oikosConfig } from '../config/oikos.config';
-import { HttpModule } from '@nestjs/axios';
 import { ConfigModule } from '@nestjs/config';
+import { ServiciosModule } from '../services/servicios.module';
 
 @Module({
   imports: [
     ConfigModule.forFeature(oikosConfig),
-    HttpModule.register({
-      timeout: 5000,
-      maxRedirects: 5,
-    }),
+    ServiciosModule,
   ],
   controllers: [EspaciosFisicosController],
   providers: [EspaciosFisicosService],

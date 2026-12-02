@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import axios from 'axios';
 import { ParametroService } from './parametro.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 
@@ -13,7 +14,7 @@ function crearErrorAxios(mensaje: string) {
 }
 
 function respuestaCrud(Data: any, Success = true) {
-  return { data: { Success, Status: '200', Message: '', Data } };
+  return { status: 200, data: { Success, Status: '200', Message: '', Data } };
 }
 
 function crearCacheEnMemoria() {
@@ -37,7 +38,11 @@ describe('ParametroService', () => {
     crudGetMock = jest.fn();
     cache = crearCacheEnMemoria();
 
-    mockedAxios.create = jest.fn().mockReturnValue({ get: crudGetMock });
+    // La capa de servicios hace la petición con axios.request; se pasa a
+    // crudGetMock como (url, config).
+    mockedAxios.request = jest.fn(({ url, ...config }: any) =>
+      crudGetMock(url, config),
+    ) as any;
     mockedAxios.isAxiosError.mockImplementation(
       (error: any): error is any => !!error?.isAxiosError,
     );
@@ -45,6 +50,7 @@ describe('ParametroService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ParametroService,
+        ...SERVICIOS_EXTERNOS,
         { provide: ConfigService, useValue: { get: () => 'http://test/' } },
         { provide: CACHE_MANAGER, useValue: cache },
       ],
@@ -58,9 +64,15 @@ describe('ParametroService', () => {
     jest.clearAllMocks();
   });
 
-  it('configura el cliente de parametros_crud con timeout de 5000 ms', () => {
-    expect(mockedAxios.create).toHaveBeenCalledWith(
-      expect.objectContaining({ baseURL: 'http://test/', timeout: 5000 }),
+  it('consulta parametros_crud por la capa de servicios con /v1 y timeout de 5000 ms', async () => {
+    crudGetMock.mockResolvedValue(respuestaCrud([{ Id: 1, Nombre: 'Uno' }]));
+
+    await service.getParametrosPorTipoId(['137']);
+
+    // El host configurado no trae la versión: la agrega la capa de servicios.
+    expect(crudGetMock).toHaveBeenCalledWith(
+      'http://test/v1/parametro',
+      expect.objectContaining({ timeout: 5000 }),
     );
   });
 
@@ -117,7 +129,10 @@ describe('ParametroService', () => {
     crudGetMock.mockRejectedValue(crearErrorAxios('Network Error'));
 
     const promesa = service.getParametrosPorTipoId(['137']);
-    const verificacion = expect(promesa).rejects.toThrow('Network Error');
+    // El mensaje es el neutro de la capa de servicios; la causa va al log.
+    const verificacion = expect(promesa).rejects.toThrow(
+      'No fue posible conectar con el servicio de parámetros',
+    );
     await jest.advanceTimersByTimeAsync(1000 + 2000 + 4000);
     await verificacion;
 
@@ -129,7 +144,7 @@ describe('ParametroService', () => {
     crudGetMock.mockRejectedValue(new Error('fallo inesperado'));
 
     await expect(service.getParametrosPorTipoId(['137'])).rejects.toThrow(
-      'fallo inesperado',
+      'No fue posible procesar la respuesta del servicio de parámetros',
     );
     expect(crudGetMock).toHaveBeenCalledTimes(1);
   });
@@ -177,14 +192,14 @@ describe('ParametroService', () => {
 
     await service.getParametrosPorTipoId(['112']);
 
-    expect(crudGetMock).toHaveBeenCalledWith('parametro', {
+    expect(crudGetMock).toHaveBeenCalledWith('http://test/v1/parametro', expect.objectContaining({
       params: {
-        query: 'TipoParametroId.Id:112',
+        query: 'TipoParametroId.Id:112,Activo:true',
         fields:
           'Id,Nombre,Descripcion,CodigoAbreviacion,Activo,ParametroPadreId',
         limit: 0,
       },
-    });
+    }));
   });
 
   it('conserva ParametroPadreId en la respuesta y en la caché', async () => {

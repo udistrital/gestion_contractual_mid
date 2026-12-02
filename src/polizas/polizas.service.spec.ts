@@ -3,6 +3,8 @@ import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { PolizasService } from './polizas.service';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 
@@ -21,7 +23,18 @@ describe('PolizasService', () => {
 
   beforeEach(async () => {
     requestMock = jest.fn();
-    mockedAxios.create = jest.fn().mockReturnValue({ request: requestMock });
+    // La capa de servicios hace cada petición con axios.request y la URL
+    // completa (host + v1 + ruta). Se deja en la forma
+    // { method, url, params, data } que verifican las pruebas.
+    const CRUD = 'http://crud.test/v1/';
+    mockedAxios.request = jest.fn((config: any) =>
+      requestMock({
+        method: config.method.toUpperCase(),
+        url: config.url.substring(CRUD.length),
+        ...(config.params && { params: config.params }),
+        ...(config.data !== undefined && { data: config.data }),
+      }),
+    ) as any;
     mockedAxios.isAxiosError.mockImplementation(
       <T = any, D = any, P = any>(
         error: any,
@@ -31,6 +44,7 @@ describe('PolizasService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PolizasService,
+        ...SERVICIOS_EXTERNOS,
         {
           provide: ConfigService,
           useValue: { get: () => 'http://crud.test/' },
@@ -46,19 +60,25 @@ describe('PolizasService', () => {
     jest.clearAllMocks();
   });
 
-  it('crea la instancia de axios con GESTION_CONTRACTUAL_CRUD_SERVICE', () => {
-    expect(mockedAxios.create).toHaveBeenCalledWith(
+  it('consulta GESTION_CONTRACTUAL_CRUD_SERVICE con /v1 y timeout de 5000 ms', async () => {
+    requestMock.mockResolvedValue({ status: 200, data: { Data: [] } });
+
+    await service.consultar('polizas', {});
+
+    // El host configurado no trae la versión: la agrega la capa de servicios.
+    expect(mockedAxios.request).toHaveBeenCalledWith(
       expect.objectContaining({
-        baseURL: 'http://crud.test/',
+        method: 'get',
+        url: 'http://crud.test/v1/polizas',
         timeout: 5000,
       }),
     );
   });
 
   it('lanza error si falta GESTION_CONTRACTUAL_CRUD_SERVICE', () => {
-    expect(() => new PolizasService({ get: () => undefined } as any)).toThrow(
-      'Configuración faltante para GESTION_CONTRACTUAL_CRUD_SERVICE',
-    );
+    expect(
+      () => new GestionContractualCrudService({ get: () => undefined } as any),
+    ).toThrow('Configuración faltante para GESTION_CONTRACTUAL_CRUD_SERVICE');
   });
 
   it('consultar: traduce filtro y orden, y devuelve la forma de los consumidores', async () => {

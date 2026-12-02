@@ -6,18 +6,17 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { CargueMasivoService } from './cargue-masivo.service';
-import axios from 'axios';
-import { ConfigService } from '@nestjs/config';
+import { CargueMasivoMidService } from '../services/cargue-masivo-mid.service';
+import {
+  ErrorServicio,
+  validarRespuesta,
+} from '../services/respuesta-servicio';
 
 @Controller('cargue-masivo')
 export class CargueMasivoController {
-  private cargueMasivoUrl = this.configService.get<string>(
-    'CARGUE_MASIVO_MID_SERVERLESS',
-  );
-
   constructor(
-    private readonly configService: ConfigService,
     private readonly cargueMasivoService: CargueMasivoService,
+    private readonly cargueMasivoMid: CargueMasivoMidService,
   ) {}
 
   @Post('especificaciones-tecnicas')
@@ -28,17 +27,15 @@ export class CargueMasivoController {
         base64data,
         complement,
       );
-      const response = await axios.post(
-        `${this.cargueMasivoUrl}registro-datos-archivo`,
-        estructura,
+      return validarRespuesta(
+        await this.cargueMasivoMid.post('registro-datos-archivo', estructura),
       );
-      return response.data;
     } catch (error) {
       console.error('Error procesando la solicitud:', error);
-      if (axios.isAxiosError(error) && error.response) {
+      if (error instanceof ErrorServicio && error.respondio) {
         throw new HttpException(
-          `Error en el serverless: ${error.response.data.message || error.response.statusText}`,
-          error.response.status,
+          `Error en el serverless: ${error.data?.message || error.message}`,
+          error.status,
         );
       }
       throw new HttpException(

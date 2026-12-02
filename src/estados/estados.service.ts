@@ -4,8 +4,6 @@ import {
   NotFoundException,
   InternalServerErrorException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import axios, { AxiosInstance } from 'axios';
 import { chunk, flatten } from 'lodash';
 import {
   PaginatedResponse,
@@ -15,28 +13,25 @@ import {
 } from '../interfaces/responses.interface';
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
 import { ParametroService } from '../parametro/parametro.service';
-import { createAxiosInstance, fetchWithRetry } from 'src/utils/axios-utils';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import { TercerosCrudService } from '../services/terceros-crud.service';
+import { validarRespuesta } from '../services/respuesta-servicio';
 import { aQueryCrud } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 
 @Injectable()
 export class EstadosService {
   private readonly logger = new Logger(EstadosService.name);
-  private readonly axiosInstance: AxiosInstance;
   private readonly idsTipoParametro = {
     estadosGenerales: 137,
     estadosInternos: 141,
   } as const;
 
   constructor(
-    private readonly configService: ConfigService,
     private readonly parametroService: ParametroService,
-  ) {
-    this.axiosInstance = createAxiosInstance(
-      this.configService,
-      'GESTION_CONTRACTUAL_CRUD_SERVICE',
-    );
-  }
+    private readonly gestionContractualCrud: GestionContractualCrudService,
+    private readonly tercerosCrud: TercerosCrudService,
+  ) {}
 
   private async obtenerEstadosPorTipoParametro(): Promise<
     Map<number, Map<number, ParametroBase>>
@@ -100,18 +95,9 @@ export class EstadosService {
 
   private async consultarUsuario(id: number): Promise<UsuarioResponse> {
     try {
-      const endpoint: string =
-        this.configService.get<string>('TERCEROS_CRUD_SERVICE');
-
-      if (!endpoint) {
-        this.logger.error('No se encontró la URL del servicio de terceros');
-        throw new Error('No se encontró la URL del servicio de terceros');
-      }
-
-      const { data } = await axios.get<UsuarioResponse>(
-        `${endpoint}tercero/${id}`,
+      return validarRespuesta(
+        await this.tercerosCrud.get<UsuarioResponse>(`tercero/${id}`),
       );
-      return data;
     } catch (error) {
       this.logger.error('Error al consultar el usuario:', error);
       return null;
@@ -131,14 +117,14 @@ export class EstadosService {
         offset: queryParams.offset,
       };
 
-      const response = await fetchWithRetry(() =>
-        this.axiosInstance.get<PaginatedResponse<any>>(
+      const response = validarRespuesta(
+        await this.gestionContractualCrud.get<PaginatedResponse<any>>(
           `${RECURSOS_CRUD.estadoContrato}/`,
-          { params },
+          { params, reintentos: true },
         ),
       );
 
-      if (!response.data?.Data) {
+      if (!response?.Data) {
         this.logger.warn(
           'Respuesta inválida al consultar los estados de los contratos',
         );
@@ -149,25 +135,25 @@ export class EstadosService {
         await this.obtenerEstadosPorTipoParametro();
 
       const BATCH_SIZE = 25; // Reducido de 50 a 25 por las llamadas adicionales
-      const batches = chunk(response.data.Data, BATCH_SIZE);
+      const batches = chunk(response.Data, BATCH_SIZE);
       const results = await Promise.all(
         batches.map((batch) =>
           this.transformarEstados(batch, estadosPorTipoParametro),
         ),
       );
 
-      const metadata: ResponseMetadata = response.data.Metadata || {
-        total: response.data.Data.length,
+      const metadata: ResponseMetadata = response.Metadata || {
+        total: response.Data.length,
         limit: queryParams.limit || 10,
         offset: queryParams.offset || 0,
         currentPage:
           Math.floor((queryParams.offset || 0) / (queryParams.limit || 10)) + 1,
         totalPages: Math.ceil(
-          response.data.Data.length / (queryParams.limit || 10),
+          response.Data.length / (queryParams.limit || 10),
         ),
         hasNextPage:
           (queryParams.offset || 0) + (queryParams.limit || 10) <
-          response.data.Data.length,
+          response.Data.length,
         hasPreviousPage: (queryParams.offset || 0) > 0,
       };
 

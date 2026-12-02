@@ -34,6 +34,9 @@ describe('AmparosContratosController (e2e con nock)', () => {
             () => ({
               GESTION_CONTRACTUAL_CRUD_SERVICE: CRUD,
               PARAMETROS_CRUD_SERVICE: `${PARAMETROS}/v1/`,
+              // ServiciosModule crea todos los servicios externos: sin esta
+              // variable el MID no arranca.
+              ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test/',
             }),
           ],
         }),

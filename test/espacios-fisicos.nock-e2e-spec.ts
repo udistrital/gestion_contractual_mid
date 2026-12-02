@@ -34,7 +34,7 @@ const oikosDependencia = (
   status = 200,
 ) =>
   nock(OIKOS)
-    .get('/asignacion_espacio_fisico_dependencia')
+    .get('/v2/asignacion_espacio_fisico_dependencia')
     .query({
       query: `DependenciaId:${dependenciaId},Activo:true`,
       fields: 'Id,DependenciaId,EspacioFisicoId',
@@ -43,7 +43,7 @@ const oikosDependencia = (
     .reply(status, asignaciones);
 const oikosSedes = () =>
   nock(OIKOS)
-    .get('/espacio_fisico')
+    .get('/v2/espacio_fisico')
     .query({
       query: `TipoEspacioFisicoId:${SEDE_OIKOS},Activo:true`,
       fields: 'Id,Nombre',
@@ -95,7 +95,7 @@ describe('Espacios físicos y supervisores (e2e con nock)', () => {
   describe('GET /espacios-fisicos/dependencias', () => {
     const oikosLista = (status: number, cuerpo: unknown) =>
       nock(OIKOS)
-        .get('/dependencia')
+        .get('/v2/dependencia')
         .query({
           query: 'Activo:true',
           fields: 'Id,Nombre',

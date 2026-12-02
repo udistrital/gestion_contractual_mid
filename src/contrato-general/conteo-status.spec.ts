@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { ContratoGeneralService } from './contrato-general.service';
 import { ParametroService } from '../parametro/parametro.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 // conf.ts importa 'src/environments/environment' y jest no resuelve la ruta absoluta 'src/'
@@ -19,10 +20,10 @@ describe('ContratoGeneralService.obtenerConteo y el tipo de Status', () => {
   let service: ContratoGeneralService;
 
   beforeEach(async () => {
-    mockedAxios.create = jest.fn().mockReturnValue({ get: jest.fn() });
     const modulo = await Test.createTestingModule({
       providers: [
         ContratoGeneralService,
+        ...SERVICIOS_EXTERNOS,
         { provide: ConfigService, useValue: { get: () => 'http://test/v1/' } },
         {
           provide: ParametroService,
@@ -34,9 +35,9 @@ describe('ContratoGeneralService.obtenerConteo y el tipo de Status', () => {
   });
 
   const responder = (Status: number | string, Success = true) => {
-    mockedAxios.post = jest
+    mockedAxios.request = jest
       .fn()
-      .mockResolvedValue({ data: { Success, Status, Data: 4 } });
+      .mockResolvedValue({ status: 200, data: { Success, Status, Data: 4 } });
   };
 
   it.each([200, '200'])('toma el conteo con Status %p', async (Status) => {

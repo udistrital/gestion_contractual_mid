@@ -1,6 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import axios, { AxiosInstance } from 'axios';
 import {
   CDPResponse,
   LugarEjecucionResponse,
@@ -9,6 +7,9 @@ import {
   StandardResponse,
 } from 'src/interfaces/responses.interface';
 import { ParametroService } from 'src/parametro/parametro.service';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import { ProveedoresMidService } from '../services/proveedores-mid.service';
+import { validarRespuesta } from '../services/respuesta-servicio';
 
 interface ContratoResponse {
   Status: string;
@@ -48,7 +49,6 @@ interface variablesResponse {
 
 @Injectable()
 export class VariablesClausulasService {
-  private readonly parametrosAxiosInstance: AxiosInstance;
 
   private readonly UNIDADES = [
     '',
@@ -170,8 +170,9 @@ export class VariablesClausulasService {
   } as const;
 
   constructor(
-    private readonly configService: ConfigService,
-    private readonly parametroService: ParametroService
+    private readonly parametroService: ParametroService,
+    private readonly gestionContractualCrud: GestionContractualCrudService,
+    private readonly proveedoresMid: ProveedoresMidService,
   ) { }
 
   private async cargarCacheParametros(): Promise<
@@ -209,11 +210,11 @@ export class VariablesClausulasService {
     doc: string,
   ): Promise<StandardResponse<variablesResponse>> {
     try {
-      const endpoint: string = this.configService.get<string>(
-        'GESTION_CONTRACTUAL_CRUD_SERVICE',
+      const data = validarRespuesta(
+        await this.gestionContractualCrud.get<ContratoResponse>(
+          `contratos-generales/${id}`,
+        ),
       );
-      const url = `${endpoint}contratos-generales/${id}`;
-      const { data } = await axios.get<ContratoResponse>(url);
 
       if (data.Data == undefined) {
         return {
@@ -273,7 +274,7 @@ export class VariablesClausulasService {
     } catch (error: any) {
       return {
         Success: false,
-        Status: error.response?.status || 500,
+        Status: error.status || 500,
         Message: error.message || 'Error al consultar el contrato',
       };
     }
@@ -281,11 +282,11 @@ export class VariablesClausulasService {
 
   async obetenerCDP(id: string): Promise<CDPResponse> {
     try {
-      const endpoint: string = this.configService.get<string>(
-        'GESTION_CONTRACTUAL_CRUD_SERVICE',
+      const data = validarRespuesta(
+        await this.gestionContractualCrud.get<ContratoResponse>(
+          `cdp/contrato/${id}`,
+        ),
       );
-      const url = `${endpoint}cdp/contrato/${id}`;
-      const { data } = await axios.get<ContratoResponse>(url);
       return data.Data[0];
     } catch (error) {
       return null;
@@ -296,12 +297,11 @@ export class VariablesClausulasService {
     id: string,
   ): Promise<LugarEjecucionResponse<any>> {
     try {
-      const endpoint: string = this.configService.get<string>(
-        'GESTION_CONTRACTUAL_CRUD_SERVICE',
+      return validarRespuesta(
+        await this.gestionContractualCrud.get<LugarEjecucionResponse<any>>(
+          `lugares-ejecucion/contrato/${id}`,
+        ),
       );
-      const url = `${endpoint}lugares-ejecucion/contrato/${id}`;
-      const { data } = await axios.get<LugarEjecucionResponse<any>>(url);
-      return data;
     } catch (error) {
       return null;
     }
@@ -309,11 +309,11 @@ export class VariablesClausulasService {
 
   async obetenerProveedor(doc: string): Promise<ProveedorResponse> {
     try {
-      const endpoint: string = this.configService.get<string>(
-        'PROVEEDORES_MID_SERVICE',
+      const data = validarRespuesta(
+        await this.proveedoresMid.get<ContratoResponse>(
+          `contratistas?id=${doc}`,
+        ),
       );
-      const url = `${endpoint}contratistas?id=${doc}`;
-      const { data } = await axios.get<ContratoResponse>(url);
       return data.Data;
     } catch (error) {
       return null;

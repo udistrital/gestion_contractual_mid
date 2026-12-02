@@ -8,6 +8,7 @@ import axios from 'axios';
 import { ParametroService } from 'src/parametro/parametro.service';
 import { ParametroBase } from 'src/interfaces/responses.interface';
 import { AmparosContratosService } from './amparos-contratos.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 
@@ -48,7 +49,11 @@ describe('AmparosContratosService', () => {
     amparosGetMock = jest.fn();
     getParametrosIndexadosMock = jest.fn();
 
-    mockedAxios.create = jest.fn().mockReturnValue({ get: amparosGetMock });
+    // La capa de servicios hace la petición con axios.request; se pasa a
+    // amparosGetMock como (url, config).
+    mockedAxios.request = jest.fn(({ url, ...config }: any) =>
+      amparosGetMock(url, config),
+    ) as any;
     mockedAxios.isAxiosError.mockImplementation(
       (error: any): error is axios.AxiosError => !!error?.isAxiosError,
     );
@@ -56,6 +61,7 @@ describe('AmparosContratosService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AmparosContratosService,
+        ...SERVICIOS_EXTERNOS,
         {
           provide: ConfigService,
           useValue: {
@@ -84,6 +90,7 @@ describe('AmparosContratosService', () => {
   it('retorna amparos enriquecidos con el parámetro correspondiente', async () => {
     const parametros = crearParametrosIndexados();
     amparosGetMock.mockResolvedValue({
+      status: 200,
       data: {
         Data: [
           { id: 1, amparo_id: 6602, contrato_general_id: 10 },
@@ -109,19 +116,20 @@ describe('AmparosContratosService', () => {
         amparo: null,
       },
     ]);
-    expect(amparosGetMock).toHaveBeenCalledWith('amparos-polizas', {
+    // El host configurado no trae la versión: la agrega la capa de servicios.
+    expect(amparosGetMock).toHaveBeenCalledWith('http://crud.test/v1/amparos-polizas', expect.objectContaining({
       params: {
         query: 'contrato_general_id.id:10,activo:true',
         limit: 0,
       },
-    });
+    }));
     expect(getParametrosIndexadosMock).toHaveBeenCalledWith(['118']);
   });
 
   it.each([{}, { Data: [] }])(
     'lanza NotFoundException cuando la respuesta no trae amparos: %p',
     async (data) => {
-      amparosGetMock.mockResolvedValue({ data });
+      amparosGetMock.mockResolvedValue({ status: 200, data });
 
       await expect(service.getAmparosByContratoId(10)).rejects.toBeInstanceOf(
         NotFoundException,
@@ -132,6 +140,7 @@ describe('AmparosContratosService', () => {
 
   it('envuelve errores del servicio de parámetros en InternalServerErrorException', async () => {
     amparosGetMock.mockResolvedValue({
+      status: 200,
       data: { Data: [{ id: 1, amparo_id: 6602 }] },
     });
     getParametrosIndexadosMock.mockRejectedValue(new Error('servicio caído'));
@@ -156,6 +165,7 @@ describe('AmparosContratosService', () => {
     amparosGetMock
       .mockRejectedValueOnce(crearErrorAxios('Network Error'))
       .mockResolvedValueOnce({
+        status: 200,
         data: { Data: [{ id: 1, amparo_id: 6602 }] },
       });
     getParametrosIndexadosMock.mockResolvedValue(crearParametrosIndexados());
@@ -189,6 +199,7 @@ describe('AmparosContratosService', () => {
     amparosGetMock
       .mockRejectedValueOnce(crearErrorAxios('Error interno', 500))
       .mockResolvedValueOnce({
+        status: 200,
         data: { Data: [{ id: 1, amparo_id: 6602 }] },
       });
     getParametrosIndexadosMock.mockResolvedValue(crearParametrosIndexados());
@@ -202,6 +213,7 @@ describe('AmparosContratosService', () => {
 
   it('preserva los campos originales del CRUD al enriquecer el amparo', async () => {
     amparosGetMock.mockResolvedValue({
+      status: 200,
       data: {
         Data: [
           {

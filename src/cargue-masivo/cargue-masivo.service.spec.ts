@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { CargueMasivoService } from './cargue-masivo.service';
 import { ConfigService } from '@nestjs/config';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 describe('CargueMasivoService', () => {
   let service: CargueMasivoService;
@@ -9,6 +10,7 @@ describe('CargueMasivoService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CargueMasivoService,
+        ...SERVICIOS_EXTERNOS,
         { provide: ConfigService, useValue: { get: () => 'http://crud/' } },
       ],
     }).compile();
