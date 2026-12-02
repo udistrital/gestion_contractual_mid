@@ -40,7 +40,7 @@ export interface OpcionesSolicitud {
   payload?: any;
   headers?: Record<string, string>;
   // Reintenta los fallos transitorios (sin respuesta o 5xx) con espera
-  // exponencial, como fetchWithRetry.
+  // exponencial, como fetchWithRetry. Solo aplica a GET.
   reintentos?: boolean;
 }
 
@@ -114,7 +114,10 @@ export abstract class ServicioHttpBase {
       });
 
     try {
-      const respuesta = opciones.reintentos
+      // Solo los GET se reintentan: repetir un POST, PUT o DELETE podría
+      // duplicar escrituras en el servicio destino.
+      const reintentar = opciones.reintentos && metodo === 'get';
+      const respuesta = reintentar
         ? await this.conReintentos(peticion)
         : await peticion();
       return {
@@ -182,6 +185,7 @@ export abstract class ServicioHttpBase {
       } catch (error) {
         const transitorio =
           axios.isAxiosError(error) &&
+          error.code !== AxiosError.ERR_CANCELED &&
           (!error.response || error.response.status >= 500);
         if (!transitorio || intento >= REINTENTOS) throw error;
         await new Promise((resolve) => setTimeout(resolve, espera));
