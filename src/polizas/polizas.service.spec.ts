@@ -3,6 +3,8 @@ import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { PolizasService } from './polizas.service';
+import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 
@@ -42,6 +44,7 @@ describe('PolizasService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PolizasService,
+        ...SERVICIOS_EXTERNOS,
         {
           provide: ConfigService,
           useValue: { get: () => 'http://crud.test/' },
@@ -72,14 +75,10 @@ describe('PolizasService', () => {
     );
   });
 
-  it('sin GESTION_CONTRACTUAL_CRUD_SERVICE responde 500 sin hacer la petición', async () => {
-    const sinHost = new PolizasService({ get: () => undefined } as any);
-
-    const error = await sinHost.consultar('polizas', {}).catch((e) => e);
-
-    expect(error).toBeInstanceOf(HttpException);
-    expect(error.getStatus()).toBe(500);
-    expect(requestMock).not.toHaveBeenCalled();
+  it('lanza error si falta GESTION_CONTRACTUAL_CRUD_SERVICE', () => {
+    expect(
+      () => new GestionContractualCrudService({ get: () => undefined } as any),
+    ).toThrow('Configuración faltante para GESTION_CONTRACTUAL_CRUD_SERVICE');
   });
 
   it('consultar: traduce filtro y orden, y devuelve la forma de los consumidores', async () => {
@@ -123,7 +122,9 @@ describe('PolizasService', () => {
       body: {
         Success: true,
         Status: 200,
-        Data: [{ id: 1, contrato_general_id: 1, fecha_inicio: '2026-01-01' }],
+        Data: [
+          { id: 1, contrato_general_id: 1, fecha_inicio: '2026-01-01' },
+        ],
         Metadata: { total: 1 },
       },
     });
@@ -172,14 +173,8 @@ describe('PolizasService', () => {
 
     it('registra uno por uno y responde 201 con los creados', async () => {
       requestMock
-        .mockResolvedValueOnce({
-          status: 201,
-          data: { Status: '201', Data: { id: 1 } },
-        })
-        .mockResolvedValueOnce({
-          status: 201,
-          data: { Status: '201', Data: { id: 2 } },
-        });
+        .mockResolvedValueOnce({ status: 201, data: { Status: '201', Data: { id: 1 } } })
+        .mockResolvedValueOnce({ status: 201, data: { Status: '201', Data: { id: 2 } } });
 
       const resultado = await service.crearAmparos('amparos-polizas', amparos);
 
@@ -204,15 +199,11 @@ describe('PolizasService', () => {
     it('si falla una parte sigue con los demás y responde 206', async () => {
       const error = Object.assign(new Error('400'), {
         isAxiosError: true,
-        response: {
-          status: 400,
-          data: { Message: 'amparo_id es obligatorio' },
-        },
+        response: { status: 400, data: { Message: 'amparo_id es obligatorio' } },
       });
-      requestMock.mockRejectedValueOnce(error).mockResolvedValueOnce({
-        status: 201,
-        data: { Status: '201', Data: { id: 2 } },
-      });
+      requestMock
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce({ status: 201, data: { Status: '201', Data: { id: 2 } } });
 
       const resultado = await service.crearAmparos('amparos-polizas', amparos);
 
@@ -225,9 +216,7 @@ describe('PolizasService', () => {
           Message: 'Algunos amparos no pudieron ser creados',
           Data: {
             creados: [{ id: 2 }],
-            errores: [
-              { amparo: amparos[0], error: 'amparo_id es obligatorio' },
-            ],
+            errores: [{ amparo: amparos[0], error: 'amparo_id es obligatorio' }],
           },
         },
       });

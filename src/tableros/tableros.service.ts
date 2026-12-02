@@ -1,5 +1,4 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { StandardResponse } from '../interfaces/responses.interface';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
 import {
@@ -12,13 +11,10 @@ import { ContratosTableroQueryDto } from './dto/tableros.dto';
 @Injectable()
 export class TablerosService {
   private readonly logger = new Logger(TablerosService.name);
-  private readonly gestionContractualCrud: GestionContractualCrudService;
 
-  constructor(private readonly configService: ConfigService) {
-    this.gestionContractualCrud = new GestionContractualCrudService(
-      this.configService,
-    );
-  }
+  constructor(
+    private readonly gestionContractualCrud: GestionContractualCrudService,
+  ) {}
 
   // Metadatos de seguimiento de los contratos activos (solo Ids), calculados
   // por el CRUD en GET tableros/contratos.

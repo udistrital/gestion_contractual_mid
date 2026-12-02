@@ -7,6 +7,7 @@ import { ContratosTableroQueryDto } from './dto/tableros.dto';
 import { TablerosController } from './tableros.controller';
 import { TablerosModule } from './tableros.module';
 import { TablerosService } from './tableros.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 
@@ -40,6 +41,7 @@ describe('TablerosService', () => {
       controllers: [TablerosController],
       providers: [
         TablerosService,
+        ...SERVICIOS_EXTERNOS,
         { provide: ConfigService, useValue: { get: () => 'http://crud/v1/' } },
       ],
     }).compile();
@@ -49,10 +51,7 @@ describe('TablerosService', () => {
   });
 
   it('consulta tableros/contratos del CRUD con la vigencia y responde con el formato estándar', async () => {
-    getMock.mockResolvedValue({
-      status: 200,
-      data: { Success: true, Data: [contrato] },
-    });
+    getMock.mockResolvedValue({ status: 200, data: { Success: true, Data: [contrato] } });
 
     await expect(
       controller.getContratos({ vigencia_id: 6900 }),
@@ -62,17 +61,13 @@ describe('TablerosService', () => {
       Message: 'Contratos del tablero consultados exitosamente',
       Data: [contrato],
     });
-    expect(getMock).toHaveBeenCalledWith(
-      'http://crud/v1/tableros/contratos',
-      expect.objectContaining({ params: { vigencia_id: 6900 } }),
-    );
+    expect(getMock).toHaveBeenCalledWith('http://crud/v1/tableros/contratos', expect.objectContaining({
+      params: { vigencia_id: 6900 },
+    }));
   });
 
   it('sin contratos responde una lista vacía', async () => {
-    getMock.mockResolvedValue({
-      status: 200,
-      data: { Success: true, Data: [] },
-    });
+    getMock.mockResolvedValue({ status: 200, data: { Success: true, Data: [] } });
     await expect(service.getContratos({})).resolves.toEqual([]);
   });
 
@@ -96,10 +91,7 @@ describe('TablerosService', () => {
   });
 
   it('una respuesta sin lista de contratos es un error 500, no un tablero vacío', async () => {
-    getMock.mockResolvedValue({
-      status: 200,
-      data: { Success: true, Data: null },
-    });
+    getMock.mockResolvedValue({ status: 200, data: { Success: true, Data: null } });
 
     const error = await service.getContratos({}).catch((e) => e);
     expect(error).toBeInstanceOf(HttpException);
@@ -132,7 +124,12 @@ describe('TablerosService', () => {
           ignoreEnvFile: true,
           isGlobal: true,
           load: [
-            () => ({ GESTION_CONTRACTUAL_CRUD_SERVICE: 'http://crud/v1/' }),
+            () => ({
+              GESTION_CONTRACTUAL_CRUD_SERVICE: 'http://crud/v1/',
+              // ServiciosModule crea todos los servicios externos.
+              PARAMETROS_CRUD_SERVICE: 'http://parametros/v1/',
+              ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador/',
+            }),
           ],
         }),
         TablerosModule,

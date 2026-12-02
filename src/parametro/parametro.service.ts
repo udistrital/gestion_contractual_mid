@@ -1,24 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Observable, from, of, map, catchError } from 'rxjs';
 import { CACHE_MANAGER, Cache } from '@nestjs/cache-manager';
-import {
-  ParametroBase,
-  StandardResponse,
-} from 'src/interfaces/responses.interface';
+import { ParametroBase, StandardResponse } from 'src/interfaces/responses.interface';
 import { ParametrosCrudService } from '../services/parametros-crud.service';
 import { validarRespuesta } from '../services/respuesta-servicio';
-import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class ParametroService {
-  private readonly parametrosCrud: ParametrosCrudService;
-
   constructor(
-    private readonly configService: ConfigService,
-    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
-  ) {
-    this.parametrosCrud = new ParametrosCrudService(this.configService);
-  }
+    private readonly parametrosCrud: ParametrosCrudService,
+    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache
+  ) {}
 
   getParametro(
     tipoParametroId: number,

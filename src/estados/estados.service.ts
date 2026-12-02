@@ -4,7 +4,6 @@ import {
   NotFoundException,
   InternalServerErrorException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { chunk, flatten } from 'lodash';
 import {
   PaginatedResponse,
@@ -23,22 +22,16 @@ import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 @Injectable()
 export class EstadosService {
   private readonly logger = new Logger(EstadosService.name);
-  private readonly gestionContractualCrud: GestionContractualCrudService;
-  private readonly tercerosCrud: TercerosCrudService;
   private readonly idsTipoParametro = {
     estadosGenerales: 137,
     estadosInternos: 141,
   } as const;
 
   constructor(
-    private readonly configService: ConfigService,
     private readonly parametroService: ParametroService,
-  ) {
-    this.gestionContractualCrud = new GestionContractualCrudService(
-      this.configService,
-    );
-    this.tercerosCrud = new TercerosCrudService(this.configService);
-  }
+    private readonly gestionContractualCrud: GestionContractualCrudService,
+    private readonly tercerosCrud: TercerosCrudService,
+  ) {}
 
   private async obtenerEstadosPorTipoParametro(): Promise<
     Map<number, Map<number, ParametroBase>>
@@ -155,7 +148,9 @@ export class EstadosService {
         offset: queryParams.offset || 0,
         currentPage:
           Math.floor((queryParams.offset || 0) / (queryParams.limit || 10)) + 1,
-        totalPages: Math.ceil(response.Data.length / (queryParams.limit || 10)),
+        totalPages: Math.ceil(
+          response.Data.length / (queryParams.limit || 10),
+        ),
         hasNextPage:
           (queryParams.offset || 0) + (queryParams.limit || 10) <
           response.Data.length,

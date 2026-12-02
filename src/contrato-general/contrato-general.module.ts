@@ -3,9 +3,10 @@ import { ContratoGeneralService } from './contrato-general.service';
 import { ContratoGeneralController } from './contrato-general.controller';
 import { ParametroService } from '../parametro/parametro.service';
 import { ParametroModule } from 'src/parametro/parametro.module';
+import { ServiciosModule } from '../services/servicios.module';
 
 @Module({
-  imports: [ParametroModule],
+  imports: [ParametroModule, ServiciosModule],
   controllers: [ContratoGeneralController],
   providers: [ContratoGeneralService],
 })

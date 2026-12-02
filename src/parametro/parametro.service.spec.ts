@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import axios from 'axios';
 import { ParametroService } from './parametro.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 
@@ -49,6 +50,7 @@ describe('ParametroService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ParametroService,
+        ...SERVICIOS_EXTERNOS,
         { provide: ConfigService, useValue: { get: () => 'http://test/' } },
         { provide: CACHE_MANAGER, useValue: cache },
       ],
@@ -190,17 +192,14 @@ describe('ParametroService', () => {
 
     await service.getParametrosPorTipoId(['112']);
 
-    expect(crudGetMock).toHaveBeenCalledWith(
-      'http://test/v1/parametro',
-      expect.objectContaining({
-        params: {
-          query: 'TipoParametroId.Id:112,Activo:true',
-          fields:
-            'Id,Nombre,Descripcion,CodigoAbreviacion,Activo,ParametroPadreId',
-          limit: 0,
-        },
-      }),
-    );
+    expect(crudGetMock).toHaveBeenCalledWith('http://test/v1/parametro', expect.objectContaining({
+      params: {
+        query: 'TipoParametroId.Id:112,Activo:true',
+        fields:
+          'Id,Nombre,Descripcion,CodigoAbreviacion,Activo,ParametroPadreId',
+        limit: 0,
+      },
+    }));
   });
 
   it('conserva ParametroPadreId en la respuesta y en la caché', async () => {

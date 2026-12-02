@@ -5,6 +5,7 @@ import axios from 'axios';
 import { EstadosService } from './estados.service';
 import { ParametroService } from '../parametro/parametro.service';
 import { ParametroBase } from '../interfaces/responses.interface';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 
@@ -52,6 +53,7 @@ describe('EstadosService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         EstadosService,
+        ...SERVICIOS_EXTERNOS,
         { provide: ConfigService, useValue: { get: () => 'http://test/' } },
         { provide: ParametroService, useValue: { getParametrosIndexados } },
       ],
@@ -188,18 +190,15 @@ describe('EstadosService', () => {
       orderBy: 'DESC',
     });
 
-    expect(crudGetMock).toHaveBeenCalledWith(
-      'http://test/v1/estados-contrato/',
-      expect.objectContaining({
-        params: {
-          query: 'contrato_general_id.id:10',
-          sortby: 'fecha_creacion',
-          order: 'desc',
-          limit: 0,
-          offset: undefined,
-        },
-      }),
-    );
+    expect(crudGetMock).toHaveBeenCalledWith('http://test/v1/estados-contrato/', expect.objectContaining({
+      params: {
+        query: 'contrato_general_id.id:10',
+        sortby: 'fecha_creacion',
+        order: 'desc',
+        limit: 0,
+        offset: undefined,
+      },
+    }));
   });
 
   it('entrega solo el id del contrato anidado por el CRUD', async () => {

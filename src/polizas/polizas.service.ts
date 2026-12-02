@@ -1,5 +1,4 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
 import { MetodoHttp, OpcionesSolicitud } from '../services/servicio-http.base';
 import {
@@ -28,13 +27,10 @@ export interface RespuestaCrud {
 @Injectable()
 export class PolizasService {
   private readonly logger = new Logger(PolizasService.name);
-  private readonly gestionContractualCrud: GestionContractualCrudService;
 
-  constructor(private readonly configService: ConfigService) {
-    this.gestionContractualCrud = new GestionContractualCrudService(
-      this.configService,
-    );
-  }
+  constructor(
+    private readonly gestionContractualCrud: GestionContractualCrudService,
+  ) {}
 
   consultar(ruta: string, params: Record<string, any>): Promise<RespuestaCrud> {
     const { query, sortBy, orderBy, limit, offset } = params;
@@ -111,11 +107,8 @@ export class PolizasService {
   }
 
   private mensajeDeError(error: unknown): string {
-    const respuesta =
-      error instanceof HttpException ? error.getResponse() : null;
-    return (
-      (respuesta as any)?.Message ?? (error as Error)?.message ?? String(error)
-    );
+    const respuesta = error instanceof HttpException ? error.getResponse() : null;
+    return (respuesta as any)?.Message ?? (error as Error)?.message ?? String(error);
   }
 
   actualizar(ruta: string, id: number, body: any): Promise<RespuestaCrud> {
@@ -200,4 +193,5 @@ export class PolizasService {
       );
     }
   }
+
 }

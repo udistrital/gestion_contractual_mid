@@ -45,8 +45,12 @@ describe('ParametrosController (e2e, parametros_crud simulado)', () => {
 
   beforeAll(async () => {
     await crud.iniciar();
-    // Host sin versión: la capa de servicios agrega /v1 (ver SERVICIOS).
+    // Host sin versión: la capa de servicios agrega /v1 (ver src/services).
     process.env.PARAMETROS_CRUD_SERVICE = crud.url;
+    // ServiciosModule crea todos los servicios externos: sin estas variables
+    // el MID no arranca.
+    process.env.GESTION_CONTRACTUAL_CRUD_SERVICE = crud.url;
+    process.env.ORDENADOR_SUPERVISOR_MID_SERVICE = crud.url;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [

@@ -8,6 +8,7 @@ import axios from 'axios';
 import { ParametroService } from 'src/parametro/parametro.service';
 import { ParametroBase } from 'src/interfaces/responses.interface';
 import { AmparosContratosService } from './amparos-contratos.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 
@@ -60,6 +61,7 @@ describe('AmparosContratosService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AmparosContratosService,
+        ...SERVICIOS_EXTERNOS,
         {
           provide: ConfigService,
           useValue: {
@@ -115,15 +117,12 @@ describe('AmparosContratosService', () => {
       },
     ]);
     // El host configurado no trae la versión: la agrega la capa de servicios.
-    expect(amparosGetMock).toHaveBeenCalledWith(
-      'http://crud.test/v1/amparos-polizas',
-      expect.objectContaining({
-        params: {
-          query: 'contrato_general_id.id:10,activo:true',
-          limit: 0,
-        },
-      }),
-    );
+    expect(amparosGetMock).toHaveBeenCalledWith('http://crud.test/v1/amparos-polizas', expect.objectContaining({
+      params: {
+        query: 'contrato_general_id.id:10,activo:true',
+        limit: 0,
+      },
+    }));
     expect(getParametrosIndexadosMock).toHaveBeenCalledWith(['118']);
   });
 

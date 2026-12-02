@@ -6,7 +6,6 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { CargueMasivoService } from './cargue-masivo.service';
-import { ConfigService } from '@nestjs/config';
 import { CargueMasivoMidService } from '../services/cargue-masivo-mid.service';
 import {
   ErrorServicio,
@@ -15,13 +14,9 @@ import {
 
 @Controller('cargue-masivo')
 export class CargueMasivoController {
-  private readonly cargueMasivoMid = new CargueMasivoMidService(
-    this.configService,
-  );
-
   constructor(
-    private readonly configService: ConfigService,
     private readonly cargueMasivoService: CargueMasivoService,
+    private readonly cargueMasivoMid: CargueMasivoMidService,
   ) {}
 
   @Post('especificaciones-tecnicas')

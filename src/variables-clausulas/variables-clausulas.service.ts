@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import {
   CDPResponse,
   LugarEjecucionResponse,
@@ -50,8 +49,6 @@ interface variablesResponse {
 
 @Injectable()
 export class VariablesClausulasService {
-  private readonly gestionContractualCrud: GestionContractualCrudService;
-  private readonly proveedoresMid: ProveedoresMidService;
 
   private readonly UNIDADES = [
     '',
@@ -173,24 +170,19 @@ export class VariablesClausulasService {
   } as const;
 
   constructor(
-    private readonly configService: ConfigService,
     private readonly parametroService: ParametroService,
-  ) {
-    this.gestionContractualCrud = new GestionContractualCrudService(
-      this.configService,
-    );
-    this.proveedoresMid = new ProveedoresMidService(this.configService);
-  }
+    private readonly gestionContractualCrud: GestionContractualCrudService,
+    private readonly proveedoresMid: ProveedoresMidService,
+  ) { }
 
   private async cargarCacheParametros(): Promise<
     Map<number, Map<number, ParametroBase>>
   > {
     const tiposParametros = new Array(Object.values(this.parameterMap))[0];
+    
+    const tiposParametrosIds = tiposParametros.map(t => t.toString())
 
-    const tiposParametrosIds = tiposParametros.map((t) => t.toString());
-
-    const cacheParametros =
-      await this.parametroService.getParametrosIndexados(tiposParametrosIds);
+    const cacheParametros = await this.parametroService.getParametrosIndexados(tiposParametrosIds);
 
     return cacheParametros;
   }

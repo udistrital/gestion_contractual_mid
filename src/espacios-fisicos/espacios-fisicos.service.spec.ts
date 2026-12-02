@@ -5,14 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import axios, { AxiosError, AxiosHeaders } from 'axios';
-import {
-  firstValueFrom,
-  lastValueFrom,
-  Observable,
-  of,
-  throwError,
-} from 'rxjs';
+import { firstValueFrom, lastValueFrom, Observable, of, throwError } from 'rxjs';
 import { EspaciosFisicosService } from './espacios-fisicos.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 const OIKOS = 'http://oikos.test/v2/';
 const SEDES = [
@@ -67,6 +62,7 @@ describe('EspaciosFisicosService.obtenerDependenciaPorId', () => {
     const modulo = await Test.createTestingModule({
       providers: [
         EspaciosFisicosService,
+        ...SERVICIOS_EXTERNOS,
         {
           provide: ConfigService,
           useValue: {
@@ -141,6 +137,7 @@ describe('EspaciosFisicosService.obtenerTodasLasDependencias', () => {
     const modulo = await Test.createTestingModule({
       providers: [
         EspaciosFisicosService,
+        ...SERVICIOS_EXTERNOS,
         {
           provide: ConfigService,
           useValue: {

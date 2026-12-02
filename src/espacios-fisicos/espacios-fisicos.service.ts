@@ -5,15 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  catchError,
-  defer,
-  forkJoin,
-  map,
-  Observable,
-  of,
-  throwError,
-} from 'rxjs';
+import { catchError, defer, forkJoin, map, Observable, of, throwError } from 'rxjs';
 import { OikosService } from '../services/oikos.service';
 import {
   ErrorServicio,
@@ -30,14 +22,15 @@ import {
 @Injectable()
 export class EspaciosFisicosService {
   private readonly logger = new Logger(EspaciosFisicosService.name);
-  private readonly oikos: OikosService;
   private readonly idSedeOikos: number;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly oikos: OikosService,
+  ) {
     if (!this.configService.get<string>('oikos.espaciosFisicosEndpoint')) {
       throw new Error('La URL base de Oikos no está configurada');
     }
-    this.oikos = new OikosService(this.configService);
     this.idSedeOikos = this.configService.get<number>('oikos.idSedeOikos');
   }
 
@@ -115,19 +108,21 @@ export class EspaciosFisicosService {
       }),
     );
     // Sin sedes activas la dependencia sale sin sedes, no como error.
-    const sedes$ = this.consultarOikos<SedeResponse[]>(
-      this.buildUrl('espacio_fisico', {
-        query: `TipoEspacioFisicoId:${this.idSedeOikos},Activo:true`,
-        fields: 'Id,Nombre',
-        limit: '0',
-      }),
-    ).pipe(
-      catchError((error) =>
-        error instanceof ErrorServicio && error.status === 404
-          ? of({ data: [] as SedeResponse[] })
-          : throwError(() => error),
-      ),
-    );
+    const sedes$ = this
+      .consultarOikos<SedeResponse[]>(
+        this.buildUrl('espacio_fisico', {
+          query: `TipoEspacioFisicoId:${this.idSedeOikos},Activo:true`,
+          fields: 'Id,Nombre',
+          limit: '0',
+        }),
+      )
+      .pipe(
+        catchError((error) =>
+          error instanceof ErrorServicio && error.status === 404
+            ? of({ data: [] as SedeResponse[] })
+            : throwError(() => error),
+        ),
+      );
 
     return forkJoin([asignaciones$, sedes$]).pipe(
       map(([asignaciones, sedes]) => {
@@ -250,7 +245,9 @@ export class EspaciosFisicosService {
     if (error instanceof ErrorServicio) {
       this.logger.error(`Error en la petición HTTP: ${error.message}`);
       if (error.data) {
-        this.logger.error(`Detalles del error: ${JSON.stringify(error.data)}`);
+        this.logger.error(
+          `Detalles del error: ${JSON.stringify(error.data)}`,
+        );
       }
 
       if (error.status === 404) {

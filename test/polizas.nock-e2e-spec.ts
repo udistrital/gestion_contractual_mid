@@ -29,7 +29,15 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
         ConfigModule.forRoot({
           isGlobal: true,
           ignoreEnvFile: true,
-          load: [() => ({ GESTION_CONTRACTUAL_CRUD_SERVICE: CRUD })],
+          load: [
+            () => ({
+              GESTION_CONTRACTUAL_CRUD_SERVICE: CRUD,
+              // ServiciosModule crea todos los servicios externos: sin estas
+              // variables el MID no arranca.
+              PARAMETROS_CRUD_SERVICE: 'http://parametros.test/v1/',
+              ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test/',
+            }),
+          ],
         }),
         PolizasModule,
       ],

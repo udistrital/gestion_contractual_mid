@@ -4,7 +4,6 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { EspaciosFisicosService } from '../espacios-fisicos/espacios-fisicos.service';
 import { firstValueFrom } from 'rxjs';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
@@ -59,21 +58,12 @@ interface SupervisorMID {
 @Injectable()
 export class SupervisoresService {
   private readonly logger = new Logger(SupervisoresService.name);
-  private readonly gestionContractualCrud: GestionContractualCrudService;
-  private readonly ordenadorSupervisorMid: OrdenadorSupervisorMidService;
 
   constructor(
-    private configService: ConfigService,
     private espaciosFisicosService: EspaciosFisicosService,
-  ) {
-    this.gestionContractualCrud = new GestionContractualCrudService(
-      this.configService,
-    );
-
-    this.ordenadorSupervisorMid = new OrdenadorSupervisorMidService(
-      this.configService,
-    );
-  }
+    private readonly gestionContractualCrud: GestionContractualCrudService,
+    private readonly ordenadorSupervisorMid: OrdenadorSupervisorMidService,
+  ) {}
 
   async consultarInfoSupervisorContrato(id: number): Promise<any> {
     try {
@@ -157,16 +147,13 @@ export class SupervisoresService {
 
             // La sede sale de la dependencia en Oikos si tiene una sola; si no, del legado.
             const sedeUnica =
-              dependencia?.sedes.length === 1
-                ? dependencia.sedes[0].nombre
-                : '';
+              dependencia?.sedes.length === 1 ? dependencia.sedes[0].nombre : '';
 
             return {
               ...supervisorBase,
               cargo_supervisor: supervisorDetalle.cargo,
               nombre_supervisor: supervisorDetalle.nombre,
-              sede:
-                sedeUnica || supervisorBase.sede_legado || 'Sede no encontrada',
+              sede: sedeUnica || supervisorBase.sede_legado || 'Sede no encontrada',
               dependencia:
                 dependencia?.nombre ||
                 supervisorBase.dependencia_legado ||

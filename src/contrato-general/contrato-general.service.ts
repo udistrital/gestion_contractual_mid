@@ -7,7 +7,6 @@ import {
   NotFoundException,
   InternalServerErrorException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { chunk, flatten } from 'lodash';
 import {
   PaginatedResponse,
@@ -32,18 +31,12 @@ import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
 @Injectable()
 export class ContratoGeneralService {
   private readonly logger = new Logger(ContratoGeneralService.name);
-  private readonly gestionContractualCrud: GestionContractualCrudService;
-  private readonly proveedoresMid: ProveedoresMidService;
 
   constructor(
-    private readonly configService: ConfigService,
     private readonly parametrosCrud: ParametroService,
-  ) {
-    this.gestionContractualCrud = new GestionContractualCrudService(
-      this.configService,
-    );
-    this.proveedoresMid = new ProveedoresMidService(this.configService);
-  }
+    private readonly gestionContractualCrud: GestionContractualCrudService,
+    private readonly proveedoresMid: ProveedoresMidService,
+  ) {}
 
   private readonly parameterMap = {
     tipo_compromiso_id: 111,
@@ -64,6 +57,7 @@ export class ContratoGeneralService {
     estado_contrato_id: 137,
     tipo_persona_id: 132,
   } as const;
+
 
   async consultarInfoContrato(id: number): Promise<any> {
     try {
@@ -103,11 +97,10 @@ export class ContratoGeneralService {
     Map<number, Map<number, ParametroBase>>
   > {
     const tipoParametroId = new Array(Object.values(this.parameterMap))[0];
-
-    const tipoParametroIds = tipoParametroId.map((t) => t.toString());
-
-    const parametros =
-      await this.parametrosCrud.getParametrosIndexados(tipoParametroIds);
+    
+    const tipoParametroIds = tipoParametroId.map(t => t.toString())
+    
+    const parametros = await this.parametrosCrud.getParametrosIndexados(tipoParametroIds);
 
     return parametros;
   }
@@ -147,8 +140,7 @@ export class ContratoGeneralService {
               : (contratoTransformado.estados.estado_parametro_id =
                   estadoParametroMap.get(
                     contratoTransformado.estados.estado_parametro_id,
-                  )?.Nombre ??
-                  contratoTransformado.estados.estado_parametro_id);
+                  )?.Nombre ?? contratoTransformado.estados.estado_parametro_id);
           }
         }
 
@@ -165,8 +157,7 @@ export class ContratoGeneralService {
               : (contratoTransformado.contratista.tipo_persona_id =
                   tipoPersonaMap.get(
                     contratoTransformado.contratista.tipo_persona_id,
-                  )?.Nombre ??
-                  contratoTransformado.contratista.tipo_persona_id);
+                  )?.Nombre ?? contratoTransformado.contratista.tipo_persona_id);
           }
         }
 
@@ -374,7 +365,9 @@ export class ContratoGeneralService {
         offset: queryParams.offset || 0,
         currentPage:
           Math.floor((queryParams.offset || 0) / (queryParams.limit || 10)) + 1,
-        totalPages: Math.ceil(response.Data.length / (queryParams.limit || 10)),
+        totalPages: Math.ceil(
+          response.Data.length / (queryParams.limit || 10),
+        ),
         hasNextPage:
           (queryParams.offset || 0) + (queryParams.limit || 10) <
           response.Data.length,
@@ -450,7 +443,9 @@ export class ContratoGeneralService {
         offset: queryParams.offset || 0,
         currentPage:
           Math.floor((queryParams.offset || 0) / (queryParams.limit || 10)) + 1,
-        totalPages: Math.ceil(response.Data.length / (queryParams.limit || 10)),
+        totalPages: Math.ceil(
+          response.Data.length / (queryParams.limit || 10),
+        ),
         hasNextPage:
           (queryParams.offset || 0) + (queryParams.limit || 10) <
           response.Data.length,
@@ -601,9 +596,7 @@ export class ContratoGeneralService {
         throw new Error('El campo estado es requerido');
       }
 
-      const formato = await this.obtenerFormatoNumero(
-        Number(unidad_ejecutora_id),
-      );
+      const formato = await this.obtenerFormatoNumero(Number(unidad_ejecutora_id));
       if (!formato || formato.prefijo == null || formato.sufijo == null) {
         throw new Error('Unidad ejecutora invalida');
       }
@@ -633,9 +626,7 @@ export class ContratoGeneralService {
       const mapaParametros = await this.parametrosCrud.getParametrosIndexados([
         String(this.parameterMap.unidad_ejecutora_id),
       ]);
-      const unidadesMap = mapaParametros?.get(
-        this.parameterMap.unidad_ejecutora_id,
-      );
+      const unidadesMap = mapaParametros?.get(this.parameterMap.unidad_ejecutora_id);
       const parametro = unidadesMap?.get(id);
 
       if (parametro) {
@@ -664,11 +655,7 @@ export class ContratoGeneralService {
     estado: number,
   ): Promise<number> {
     const conteo = await this.obtenerConteo(
-      {
-        unidad_ejecutora_id: unidadEjecutoraId,
-        vigencia_id: vigenciaId,
-        estado,
-      },
+      { unidad_ejecutora_id: unidadEjecutoraId, vigencia_id: vigenciaId, estado },
       'conteo-numero-contrato',
     );
     if (!Number.isInteger(conteo) || conteo < 0) {
@@ -742,8 +729,7 @@ export class ContratoGeneralService {
         return numero;
       } catch (error) {
         const choque =
-          error instanceof HttpException &&
-          error.getStatus() === HttpStatus.CONFLICT;
+          error instanceof HttpException && error.getStatus() === HttpStatus.CONFLICT;
         if (!choque || intento > 0) throw error;
         const recontado =
           (await this.contarNumeros(unidad, vigenciaId, suscrito)) + 1;

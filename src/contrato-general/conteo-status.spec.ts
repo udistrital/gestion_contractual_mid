@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { ContratoGeneralService } from './contrato-general.service';
 import { ParametroService } from '../parametro/parametro.service';
+import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 // conf.ts importa 'src/environments/environment' y jest no resuelve la ruta absoluta 'src/'
@@ -22,6 +23,7 @@ describe('ContratoGeneralService.obtenerConteo y el tipo de Status', () => {
     const modulo = await Test.createTestingModule({
       providers: [
         ContratoGeneralService,
+        ...SERVICIOS_EXTERNOS,
         { provide: ConfigService, useValue: { get: () => 'http://test/v1/' } },
         {
           provide: ParametroService,

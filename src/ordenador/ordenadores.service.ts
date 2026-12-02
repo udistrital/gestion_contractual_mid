@@ -4,7 +4,6 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
 import { OrdenadorSupervisorMidService } from '../services/ordenador-supervisor-mid.service';
 import {
@@ -20,17 +19,11 @@ interface ContratoResponse {
 @Injectable()
 export class OrdenadoresService {
   private readonly logger = new Logger(OrdenadoresService.name);
-  private readonly gestionContractualCrud: GestionContractualCrudService;
-  private readonly ordenadorSupervisorMid: OrdenadorSupervisorMidService;
 
-  constructor(private readonly configService: ConfigService) {
-    this.gestionContractualCrud = new GestionContractualCrudService(
-      this.configService,
-    );
-    this.ordenadorSupervisorMid = new OrdenadorSupervisorMidService(
-      this.configService,
-    );
-  }
+  constructor(
+    private readonly gestionContractualCrud: GestionContractualCrudService,
+    private readonly ordenadorSupervisorMid: OrdenadorSupervisorMidService,
+  ) {}
 
   async consultarInfoSupervisorContrato(id: number): Promise<any> {
     try {
