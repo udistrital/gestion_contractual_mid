@@ -56,16 +56,6 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
       ],
       [TercerosCrudService, 'TERCEROS_CRUD_SERVICE', 'http://crud.test/'],
       [TercerosCrudService, 'TERCEROS_CRUD_SERVICE', 'http://crud.test/v1'],
-      [
-        OrdenadorSupervisorMidService,
-        'ORDENADOR_SUPERVISOR_MID_SERVICE',
-        'http://crud.test',
-      ],
-      [
-        OrdenadorSupervisorMidService,
-        'ORDENADOR_SUPERVISOR_MID_SERVICE',
-        'http://crud.test/v1/',
-      ],
     ] as const)(
       '%p con %s=%p consulta /v1/recurso',
       async (Servicio, variable, base) => {
@@ -85,6 +75,18 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
 
     // Servicios sin versión (la base se usa tal cual) y Oikos con v2.
     it.each([
+      [
+        OrdenadorSupervisorMidService,
+        'ORDENADOR_SUPERVISOR_MID_SERVICE',
+        'http://mid.test',
+        '/contratistas',
+      ],
+      [
+        OrdenadorSupervisorMidService,
+        'ORDENADOR_SUPERVISOR_MID_SERVICE',
+        'http://mid.test/',
+        '/contratistas',
+      ],
       [
         ProveedoresMidService,
         'PROVEEDORES_MID_SERVICE',
@@ -203,7 +205,7 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
       expect(() => validarRespuesta(respuesta)).toThrow(ErrorServicio);
     });
 
-    it('sin respuesta devuelve 500, data null y un mensaje que no expone el host', async () => {
+    it('sin respuesta devuelve 502, data null y un mensaje que no expone el host', async () => {
       nock('http://crud.test')
         .get('/v1/polizas')
         .replyWithError('connect ECONNREFUSED crud.test:80');
@@ -211,7 +213,21 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
       const respuesta = await crud.get('polizas');
 
       expect(respuesta).toEqual({
-        status: 500,
+        status: 502,
+        data: null,
+        error: 'No fue posible conectar con el servicio de gestión contractual',
+      });
+    });
+
+    it('si vence el tiempo de espera devuelve 504, data null y el mensaje de conexión', async () => {
+      nock('http://crud.test').get('/v1/polizas').delay(200).reply(200, {});
+      // Timeout corto para que la prueba no espere los 5000 ms del servicio.
+      Object.assign(crud, {
+        configuracion: { ...(crud as any).configuracion, timeout: 50 },
+      });
+
+      await expect(crud.get('polizas')).resolves.toEqual({
+        status: 504,
         data: null,
         error: 'No fue posible conectar con el servicio de gestión contractual',
       });
@@ -254,6 +270,19 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
         error: 'El servicio de terceros no está configurado correctamente',
       });
     });
+
+    it.each([
+      [GestionContractualCrudService, 'GESTION_CONTRACTUAL_CRUD_SERVICE'],
+      [ParametrosCrudService, 'PARAMETROS_CRUD_SERVICE'],
+      [OrdenadorSupervisorMidService, 'ORDENADOR_SUPERVISOR_MID_SERVICE'],
+    ] as const)(
+      '%p sin %s no se crea, así el MID no arranca',
+      (Servicio, variable) => {
+        expect(() => new Servicio(configCon({}))).toThrow(
+          `Configuración faltante para ${variable}`,
+        );
+      },
+    );
 
     it('la variable con otra versión se usa tal cual', async () => {
       const crud = nock('http://crud.test').get('/v2/parametro').reply(200, {});
@@ -306,7 +335,7 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
 
     it('sin respuesta del servicio, respondio es false', () => {
       expect(
-        new ErrorServicio({ status: 500, data: null, error: 'sin conexión' })
+        new ErrorServicio({ status: 502, data: null, error: 'sin conexión' })
           .respondio,
       ).toBe(false);
     });

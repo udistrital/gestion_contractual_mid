@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosError, Method } from 'axios';
 import {
@@ -9,8 +9,8 @@ import {
 } from '../utils/url.utils';
 
 // Respuesta común de todos los servicios externos.
-// - status: código HTTP de la respuesta; 500 si no hubo respuesta o si falta
-//   la configuración.
+// - status: código HTTP de la respuesta; si no hubo respuesta, 504 por timeout
+//   y 502 en otro caso; 500 si falta la configuración.
 // - data: cuerpo tal como lo envió el servicio (con su sobre Success, Status,
 //   Data si lo tiene). En un rechazo HTTP trae el cuerpo del error, si lo hay.
 // - error: null si la petición salió bien; si no, un mensaje neutro que no
@@ -149,8 +149,15 @@ export abstract class ServicioHttpBase {
           this.mensajes().conexion,
         );
       }
-      this.registrarFallo(metodo, this.etapaSinRespuesta(error), url, 0, error);
-      return this.fallo(500, null, this.mensajes().conexion);
+      const etapa = this.etapaSinRespuesta(error);
+      this.registrarFallo(metodo, etapa, url, 0, error);
+      // Sin respuesta del servicio externo: 504 si venció el tiempo, 502 en
+      // otro caso.
+      const status =
+        etapa === 'timeout'
+          ? HttpStatus.GATEWAY_TIMEOUT
+          : HttpStatus.BAD_GATEWAY;
+      return this.fallo(status, null, this.mensajes().conexion);
     }
     this.registrarFallo(metodo, 'procesamiento', url, 0, error);
     return this.fallo(500, null, this.mensajes().procesar);
