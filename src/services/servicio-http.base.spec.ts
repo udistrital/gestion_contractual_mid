@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import axios, { AxiosError } from 'axios';
 import nock from 'nock';
 import { CargueMasivoMidService } from './cargue-masivo-mid.service';
 import { GestionContractualCrudService } from './gestion-contractual-crud.service';
@@ -257,6 +258,34 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
       expect(respuesta.status).toBe(500);
       expect(respuesta.data).toEqual({ Status: '500' });
       expect(servicio.isDone()).toBe(true);
+    });
+
+    it('con reintentos no repite un POST ante un 5xx', async () => {
+      const servicio = nock('http://crud.test')
+        .post('/v1/polizas')
+        .reply(503, {})
+        .post('/v1/polizas')
+        .reply(200, {});
+
+      const respuesta = await crud.post('polizas', {}, { reintentos: true });
+
+      expect(respuesta.status).toBe(503);
+      // La segunda respuesta queda sin usar: no hubo reintento.
+      expect(servicio.pendingMocks()).toHaveLength(1);
+    });
+
+    it('con reintentos no repite una petición cancelada', async () => {
+      const request = jest
+        .spyOn(axios, 'request')
+        .mockRejectedValue(new AxiosError('canceled', AxiosError.ERR_CANCELED));
+      try {
+        const respuesta = await crud.get('polizas', { reintentos: true });
+
+        expect(respuesta.status).toBe(502);
+        expect(request).toHaveBeenCalledTimes(1);
+      } finally {
+        request.mockRestore();
+      }
     });
   });
 
