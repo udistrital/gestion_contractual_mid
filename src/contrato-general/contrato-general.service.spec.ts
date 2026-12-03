@@ -37,6 +37,14 @@ function crearParametrosIndexados(): Map<number, Map<number, ParametroBase>> {
     [127, crearMapa([[302, 'Transferencia']])],
     [132, crearMapa([[10, 'Natural']])],
     [137, crearMapa([[1, 'Por suscribir']])],
+    // Vigencias (tipo 121): el Nombre es el año.
+    [
+      121,
+      crearMapa([
+        [9000, '2025'],
+        [9001, '2026'],
+      ]),
+    ],
   ]);
 }
 
@@ -584,48 +592,205 @@ describe('ContratoGeneralService', () => {
     });
   });
 
-  describe('getAllWithIds', () => {
-    it('separa id y nombre, y usa el id cuando el parámetro no existe', async () => {
+  describe('consulta del listado (getAll y getAllWithIds)', () => {
+    // Las vigencias (tipo 121) salen del caché de parámetros: ver
+    // crearParametrosIndexados.
+    const responder = (contratos: any[]) =>
       crudGetMock.mockResolvedValue({
-        data: {
-          Data: [
+        data: { Data: contratos, Metadata: { total: contratos.length } },
+      });
+
+    const paramsCrud = () =>
+      crudGetMock.mock.calls.find(([url]) => url === 'contratos-generales')?.[1]
+        ?.params;
+
+    const condiciones = (query: string) => query.split(',').sort();
+
+    it('traduce el queryFilter del MF al query del CRUD en Beego', async () => {
+      responder([]);
+      // Como lo arma getContratos del MF con los filtros de consulta-contrato.
+      const queryFilter = [
+        '"unidad_ejecutora_id":146',
+        '"vigencia":"2026"',
+        '"tipoContratoId":"6540"',
+        '"contratista.tipo_persona_id":"10"',
+        '"contratista.numero_documento":"123"',
+        '"numeroElaboracion":"CE-1"',
+        '"id":"104"',
+        '"estados.estado_parametro_id":6774',
+        '"fechaCreacion":{"start":"2026-01-01","end":"2026-03-31"}',
+      ].join(',');
+
+      await service.getAll({ queryFilter, limit: 20, offset: 40 });
+
+      const params = paramsCrud();
+      expect(condiciones(params.query)).toEqual(
+        condiciones(
+          [
+            'activo:true',
+            'unidad_ejecutora_id:146',
+            'tipo_contrato_id:6540',
+            'tipo_persona_id:10',
+            'proveedor_numero_documento:123',
+            'consecutivo_elaboracion:CE-1',
+            'id:104',
+            'vigencia_id:9001',
+            'fecha_creacion__gte:2026-01-01',
+            'fecha_creacion__lt:2026-04-01',
+          ].join(','),
+        ),
+      );
+      expect(params).toMatchObject({ include: 'estados', limit: 20, offset: 40 });
+      expect(getParametrosIndexados).toHaveBeenCalledWith(['121']);
+      expect(crudGetMock).not.toHaveBeenCalledWith('parametro', expect.anything());
+    });
+
+    it('sin queryFilter consulta los contratos activos con su estado actual y solo los campos del listado', async () => {
+      responder([]);
+
+      await service.getAllWithIds({});
+
+      expect(paramsCrud()).toEqual({
+        query: 'activo:true',
+        // Nombres de Go: el CRUD en Beego busca cada campo así.
+        fields:
+          'Id,VigenciaId,TipoContratoId,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,FechaCreacion,FechaModificacion',
+        include: 'estados',
+        limit: 10,
+        offset: 0,
+      });
+    });
+
+    it('una vigencia sin parámetro se envía como vigencia_id:0 y el CRUD responde vacío', async () => {
+      responder([]);
+
+      const result = await service.getAll({ queryFilter: '"vigencia":"2030"' });
+
+      expect(condiciones(paramsCrud().query)).toEqual(
+        condiciones('activo:true,vigencia_id:0'),
+      );
+      expect(result.Data).toEqual([]);
+    });
+
+    it('filtra por estado en el MID, sobre el estado actual de cada contrato', async () => {
+      responder([
+        {
+          Id: 1,
+          estados: [{ id: 1, estado_parametro_id: 6774, actual: true }],
+        },
+        {
+          // Tuvo el estado 6774, pero su estado actual es otro.
+          Id: 2,
+          estados: [
+            { id: 2, estado_parametro_id: 6774, actual: false },
+            { id: 3, estado_parametro_id: 6773, actual: true },
+          ],
+        },
+      ]);
+
+      const result = await service.getAll({
+        queryFilter: '"estados.estado_parametro_id":6774',
+      });
+
+      expect(paramsCrud().query).toBe('activo:true');
+      expect(result.Data.map((contrato) => contrato.id)).toEqual([1]);
+    });
+
+    it('getAll responde la forma liviana de antes: vigencia, tipo de contrato, contratista y estado actual', async () => {
+      // Con fields el CRUD responde las llaves con el nombre del campo en Go.
+      responder([
+        {
+          Id: 104,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          ProveedorNumeroDocumento: '123',
+          TipoPersonaId: 10,
+          ClaseProveedorId: 5,
+          FechaCreacion: '2026-01-10T08:00:00Z',
+          FechaModificacion: '2026-01-11T08:00:00Z',
+          estados: [
             {
               id: 1,
-              tipo_contrato_id: 6540,
-              estados: { id: 3, estado_parametro_id: 999 },
-              contratista: {
-                id: 4,
-                tipo_persona_id: 10,
-                clase_contratista_id: 42,
-              },
+              contrato_general_id: { id: 104, vigencia_id: 0 },
+              estado_parametro_id: 1,
+              actual: false,
+            },
+            {
+              id: 2,
+              contrato_general_id: { id: 104, vigencia_id: 0 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 55,
+              actual: true,
             },
           ],
-          Metadata: { total: 1 },
+        },
+      ]);
+
+      const result = await service.getAll({});
+
+      expect(result.Data[0]).toEqual({
+        id: 104,
+        vigencia: '2026',
+        tipo_contrato_id: 'Prestación de servicios',
+        fecha_creacion: '2026-01-10T08:00:00Z',
+        fecha_modificacion: '2026-01-11T08:00:00Z',
+        estados: {
+          id: 2,
+          contrato_general_id: 104,
+          estado_parametro_id: 'Por suscribir',
+          estado_interno_parametro_id: 55,
+          actual: true,
+        },
+        contratista: {
+          numero_documento: '123',
+          tipo_persona_id: 'Natural',
+          clase_contratista_id: 5,
+          nombre: 'Proveedor',
         },
       });
+    });
+
+    it('getAllWithIds separa id y nombre, y usa el id cuando el parámetro no existe', async () => {
+      responder([
+        {
+          Id: 1,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          TipoPersonaId: 10,
+          ClaseProveedorId: 42,
+          ProveedorNumeroDocumento: '123',
+          estados: [
+            {
+              id: 3,
+              contrato_general_id: { id: 1 },
+              estado_parametro_id: 999,
+              actual: true,
+            },
+          ],
+        },
+      ]);
 
       const result = await service.getAllWithIds({});
 
       expect(result.Data[0]).toEqual({
         id: 1,
+        vigencia: '2026',
         tipo_contrato_id: 6540,
         tipo_contrato: 'Prestación de servicios',
         estados: {
           id: 3,
-          contrato_general_id: undefined,
-          usuario_id: undefined,
-          usuario_rol: undefined,
+          contrato_general_id: 1,
           estado_parametro_id: 999,
           estado_parametro: 999,
+          actual: true,
         },
         contratista: {
-          id: 4,
-          numero_documento: undefined,
+          numero_documento: '123',
           tipo_persona_id: 10,
           tipo_persona: 'Natural',
           clase_contratista_id: 42,
           clase_contratista: 42,
-          nombre: null,
+          nombre: 'Proveedor',
         },
       });
     });

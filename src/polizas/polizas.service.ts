@@ -33,13 +33,15 @@ export class PolizasService {
   ) {}
 
   consultar(ruta: string, params: Record<string, any>): Promise<RespuestaCrud> {
-    const { query, sortBy, orderBy, limit, offset } = params;
+    const { query, sortBy, orderBy, limit, offset, include } = params;
     return this.reenviar(
       {
         method: 'get',
         url: ruta,
         params: {
           ...aQueryCrud(this.leerFiltro(query), { sortBy, orderBy }),
+          // Relaciones de la póliza: amparos, estados.
+          ...(include && { include }),
           limit,
           offset,
         },

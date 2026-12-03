@@ -113,6 +113,7 @@ describe('PolizasService', () => {
         query: 'contrato_general_id.id:1,activo:true',
         sortby: 'id',
         order: 'asc',
+        include: 'estados',
         limit: '1',
         offset: undefined,
       },
@@ -128,6 +129,14 @@ describe('PolizasService', () => {
         Metadata: { total: 1 },
       },
     });
+  });
+
+  it('consultar: sin include no envía el parámetro al CRUD', async () => {
+    requestMock.mockResolvedValue({ status: 200, data: { Data: [] } });
+
+    await service.consultar('polizas', {});
+
+    expect(requestMock.mock.calls[0][0].params).not.toHaveProperty('include');
   });
 
   it('consultar: responde 400 si el filtro no es JSON', async () => {
