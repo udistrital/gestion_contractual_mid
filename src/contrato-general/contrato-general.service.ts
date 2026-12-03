@@ -13,11 +13,13 @@ import {
   ResponseMetadata,
   ContratoResponse,
   ParametroBase,
+  StandardResponse,
 } from '../interfaces/responses.interface';
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
 import { datos } from './conf';
 import { ParametroService } from '../parametro/parametro.service';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
+import { ParametrosCrudService } from '../services/parametros-crud.service';
 import { ProveedoresMidService } from '../services/proveedores-mid.service';
 import { RespuestaServicio } from '../services/servicio-http.base';
 import {
@@ -25,8 +27,49 @@ import {
   validarRespuesta,
 } from '../services/respuesta-servicio';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
+import { aQueryCrud } from '../utils/query-crud.utils';
 import { environment } from 'src/environments/environment';
 import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
+
+// Tipo de parámetro de las vigencias: el Nombre de cada parámetro es el año.
+const TIPO_PARAMETRO_VIGENCIA = 121;
+
+// Campos con los que el MF filtra la consulta de contratos y su nombre en
+// contrato_general del CRUD. Los demás se envían tal cual (id,
+// unidad_ejecutora_id, estados.estado_parametro_id...). vigencia y
+// fechaCreacion se traducen aparte.
+const CAMPOS_FILTRO_CONTRATO: Record<string, string> = {
+  tipoContratoId: 'tipo_contrato_id',
+  numeroElaboracion: 'consecutivo_elaboracion',
+  'contratista.numero_documento': 'proveedor_numero_documento',
+  'contratista.tipo_persona_id': 'tipo_persona_id',
+};
+
+// Campos que se piden al CRUD para el listado, con el nombre del campo en Go
+// (el CRUD los busca así). Son los que pedía el MID al CRUD en NestJS:
+// vigencia, tipo_contrato_id y contratista, más id y fechas; estados llega con
+// include. Así la respuesta sigue igual de liviana.
+const CAMPOS_LISTADO = [
+  'Id',
+  'VigenciaId',
+  'TipoContratoId',
+  'ProveedorNumeroDocumento',
+  'TipoPersonaId',
+  'ClaseProveedorId',
+  'FechaCreacion',
+  'FechaModificacion',
+].join(',');
+
+// Con fields el CRUD responde cada llave con el nombre del campo en Go
+// (VigenciaId); el MID las devuelve en snake_case (vigencia_id).
+const aSnakeCase = (campo: string): string =>
+  campo.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+
+const diaSiguiente = (fecha: string): string => {
+  const dia = new Date(`${fecha}T00:00:00Z`);
+  dia.setUTCDate(dia.getUTCDate() + 1);
+  return dia.toISOString().slice(0, 10);
+};
 
 @Injectable()
 export class ContratoGeneralService {
@@ -36,6 +79,7 @@ export class ContratoGeneralService {
     private readonly parametrosCrud: ParametroService,
     private readonly gestionContractualCrud: GestionContractualCrudService,
     private readonly proveedoresMid: ProveedoresMidService,
+    private readonly parametrosCrudService: ParametrosCrudService,
   ) {}
 
   private readonly parameterMap = {
@@ -313,18 +357,20 @@ export class ContratoGeneralService {
   ): Promise<PaginatedResponse<any>> {
     try {
       const baseUrl = 'contratos-generales';
-      const fields = 'vigencia,tipo_contrato_id,contratista,estados';
-      const include = 'estados,contratista';
-      const queryBase = { 'estados.actual': true };
-      const queryFilter = queryParams.queryFilter
-        ? JSON.parse(`{${queryParams.queryFilter}}`)
-        : {};
+      const fields = CAMPOS_LISTADO;
+      const include = 'estados';
+      const vigencias = await this.consultarVigencias();
+      const queryBase = { activo: true, 'estados.actual': true };
+      const queryFilter = this.filtroContratosACrud(
+        queryParams.queryFilter,
+        vigencias,
+      );
 
       const query = { ...queryBase, ...queryFilter };
 
       const params = {
         fields,
-        query: JSON.stringify(query),
+        ...aQueryCrud(query),
         include,
         limit: queryParams.limit ?? 10,
         offset: queryParams.offset ?? 0,
@@ -348,10 +394,14 @@ export class ContratoGeneralService {
         throw new NotFoundException('Contratos generales no encontrados');
       }
 
+      const contratos = response.Data.map((contrato) =>
+        this.aFormaListado(contrato, vigencias),
+      );
+
       const cacheParametros = await this.cargarCacheParametros();
 
       const BATCH_SIZE = 25;
-      const batches = chunk(response.Data, BATCH_SIZE);
+      const batches = chunk(contratos, BATCH_SIZE);
 
       const results = await Promise.all(
         batches.map((batch) =>
@@ -391,18 +441,20 @@ export class ContratoGeneralService {
   ): Promise<PaginatedResponse<any>> {
     try {
       const baseUrl = 'contratos-generales';
-      const fields = 'vigencia,tipo_contrato_id,contratista,estados';
-      const include = 'estados,contratista';
-      const queryBase = { 'estados.actual': true };
-      const queryFilter = queryParams.queryFilter
-        ? JSON.parse(`{${queryParams.queryFilter}}`)
-        : {};
+      const fields = CAMPOS_LISTADO;
+      const include = 'estados';
+      const vigencias = await this.consultarVigencias();
+      const queryBase = { activo: true, 'estados.actual': true };
+      const queryFilter = this.filtroContratosACrud(
+        queryParams.queryFilter,
+        vigencias,
+      );
 
       const query = { ...queryBase, ...queryFilter };
 
       const params = {
         fields,
-        query: JSON.stringify(query),
+        ...aQueryCrud(query),
         include,
         limit: queryParams.limit ?? 10,
         offset: queryParams.offset ?? 0,
@@ -426,10 +478,14 @@ export class ContratoGeneralService {
         throw new NotFoundException('Contratos generales no encontrados');
       }
 
+      const contratos = response.Data.map((contrato) =>
+        this.aFormaListado(contrato, vigencias),
+      );
+
       const cacheParametros = await this.cargarCacheParametros();
 
       const BATCH_SIZE = 25;
-      const batches = chunk(response.Data, BATCH_SIZE);
+      const batches = chunk(contratos, BATCH_SIZE);
 
       const results = await Promise.all(
         batches.map((batch) =>
@@ -462,6 +518,107 @@ export class ContratoGeneralService {
         `Error al consultar contratos generales: ${error.message}`,
       );
     }
+  }
+
+  // Traduce el queryFilter del MF ("campo":valor,"campo":valor) a los campos
+  // de contrato_general en el CRUD.
+  private filtroContratosACrud(
+    queryFilter: string | undefined,
+    vigencias: Map<number, string>,
+  ): Record<string, unknown> {
+    const { vigencia, fechaCreacion, ...resto } = queryFilter
+      ? JSON.parse(`{${queryFilter}}`)
+      : ({} as Record<string, any>);
+
+    const filtro: Record<string, unknown> = {};
+    for (const [campo, valor] of Object.entries(resto)) {
+      filtro[CAMPOS_FILTRO_CONTRATO[campo] ?? campo] = valor;
+    }
+
+    if (vigencia) {
+      // Un año sin parámetro de vigencia va como 0: ningún contrato lo tiene
+      // y el CRUD responde vacío, como con el CRUD en NestJS.
+      filtro.vigencia_id =
+        [...vigencias].find(([, anio]) => anio === String(vigencia))?.[0] ?? 0;
+    }
+
+    if (fechaCreacion?.start) filtro.fecha_creacion__gte = fechaCreacion.start;
+    // fecha_creacion tiene hora: el día final entra completo.
+    if (fechaCreacion?.end) {
+      filtro.fecha_creacion__lt = diaSiguiente(fechaCreacion.end);
+    }
+
+    return filtro;
+  }
+
+  // Lleva un contrato del CRUD (CAMPOS_LISTADO con nombres de Go y la lista
+  // de estados) a la forma que respondía antes con el CRUD en NestJS y que usa
+  // el MF: vigencia como año, contratista como objeto y estados como el estado
+  // actual.
+  private aFormaListado(contratoCrud: any, anios: Map<number, string>): any {
+    const { estados, ...campos } = contratoCrud;
+    const contrato: any = Object.fromEntries(
+      Object.entries(campos).map(([campo, valor]) => [aSnakeCase(campo), valor]),
+    );
+    const resultado: any = {
+      id: contrato.id,
+      vigencia: anios.get(contrato.vigencia_id) ?? null,
+      tipo_contrato_id: contrato.tipo_contrato_id,
+      fecha_creacion: contrato.fecha_creacion,
+      fecha_modificacion: contrato.fecha_modificacion,
+    };
+
+    const actual = (Array.isArray(estados) ? estados : []).find(
+      (estado) => estado?.actual,
+    );
+    if (actual) {
+      // El CRUD entrega la llave foránea como el objeto del contrato.
+      resultado.estados = {
+        ...actual,
+        contrato_general_id:
+          actual.contrato_general_id?.id ?? actual.contrato_general_id,
+      };
+    }
+
+    if (
+      contrato.proveedor_numero_documento != null ||
+      contrato.tipo_persona_id != null
+    ) {
+      resultado.contratista = {
+        numero_documento: contrato.proveedor_numero_documento,
+        tipo_persona_id: contrato.tipo_persona_id,
+        clase_contratista_id: contrato.clase_proveedor_id,
+      };
+    }
+
+    return resultado;
+  }
+
+  // Año de cada vigencia por el Id de su parámetro, activas e inactivas, como
+  // en el MF (vigencia.service).
+  private async consultarVigencias(): Promise<Map<number, string>> {
+    const res = validarRespuesta(
+      await this.parametrosCrudService.get<StandardResponse<ParametroBase[]>>(
+        'parametro',
+        {
+          params: {
+            query: `TipoParametroId.Id:${TIPO_PARAMETRO_VIGENCIA}`,
+            fields: 'Id,Nombre',
+            limit: 0,
+          },
+          reintentos: true,
+        },
+      ),
+    );
+    // parametros_crud responde [{}] cuando el tipo no tiene registros
+    return new Map(
+      res.Data.filter((parametro) => parametro?.Id != null).map(
+        (parametro): [number, string] => [
+          parametro.Id,
+          String(parametro.Nombre).trim(),
+        ],
+      ),
+    );
   }
 
   async getContratoTransformed(id: number, ids: boolean = false): Promise<any> {
