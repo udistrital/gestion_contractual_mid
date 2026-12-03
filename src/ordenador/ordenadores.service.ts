@@ -10,6 +10,8 @@ import {
   ErrorServicio,
   validarRespuesta,
 } from '../services/respuesta-servicio';
+import { aFormaConsumidores, aQueryCrud } from '../utils/query-crud.utils';
+import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 
 interface ContratoResponse {
   Status: string;
@@ -29,19 +31,24 @@ export class OrdenadoresService {
     try {
       const response = validarRespuesta(
         await this.gestionContractualCrud.get<ContratoResponse>(
-          `ordenador-contrato/contrato/${id}`,
-          { reintentos: true },
+          `${RECURSOS_CRUD.ordenador}/`,
+          {
+            params: { ...aQueryCrud({ contrato_general_id: id }), limit: 1 },
+            reintentos: true,
+          },
         ),
       );
 
-      if (!response?.Data) {
+      // El CRUD responde una lista: el ordenador del contrato es el primero.
+      if (!response?.Data?.[0]) {
         this.logger.warn(`Respuesta inválida para el contrato ${id}`);
         throw new NotFoundException(
           `No se ha encontrado info del supervisor para el contrato con ID ${id} o respuesta inválida`,
         );
       }
 
-      const ordenaodorBase = response.Data;
+      // contrato_general_id llega como objeto; se deja como id.
+      const ordenaodorBase = aFormaConsumidores(response.Data[0]);
 
       const ordenadorDetalleResponse = validarRespuesta(
         await this.ordenadorSupervisorMid.get<ContratoResponse>(
@@ -75,6 +82,10 @@ export class OrdenadoresService {
 
       return ordenadorCompleto;
     } catch (error: any) {
+      // Contrato sin ordenador: 404, como en develop (antes lo respondía el CRUD).
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
       if (error instanceof ErrorServicio) {
         if (error.status === 404) {
           throw new NotFoundException(
