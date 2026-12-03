@@ -628,14 +628,12 @@ describe('ContratoGeneralService', () => {
         condiciones(
           [
             'activo:true',
-            'estados.actual:true',
             'unidad_ejecutora_id:146',
             'tipo_contrato_id:6540',
             'tipo_persona_id:10',
             'proveedor_numero_documento:123',
             'consecutivo_elaboracion:CE-1',
             'id:104',
-            'estados.estado_parametro_id:6774',
             'vigencia_id:9001',
             'fecha_creacion__gte:2026-01-01',
             'fecha_creacion__lt:2026-04-01',
@@ -653,7 +651,7 @@ describe('ContratoGeneralService', () => {
       await service.getAllWithIds({});
 
       expect(paramsCrud()).toEqual({
-        query: 'activo:true,estados.actual:true',
+        query: 'activo:true',
         // Nombres de Go: el CRUD en Beego busca cada campo así.
         fields:
           'Id,VigenciaId,TipoContratoId,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,FechaCreacion,FechaModificacion',
@@ -669,9 +667,33 @@ describe('ContratoGeneralService', () => {
       const result = await service.getAll({ queryFilter: '"vigencia":"2030"' });
 
       expect(condiciones(paramsCrud().query)).toEqual(
-        condiciones('activo:true,estados.actual:true,vigencia_id:0'),
+        condiciones('activo:true,vigencia_id:0'),
       );
       expect(result.Data).toEqual([]);
+    });
+
+    it('filtra por estado en el MID, sobre el estado actual de cada contrato', async () => {
+      responder([
+        {
+          Id: 1,
+          estados: [{ id: 1, estado_parametro_id: 6774, actual: true }],
+        },
+        {
+          // Tuvo el estado 6774, pero su estado actual es otro.
+          Id: 2,
+          estados: [
+            { id: 2, estado_parametro_id: 6774, actual: false },
+            { id: 3, estado_parametro_id: 6773, actual: true },
+          ],
+        },
+      ]);
+
+      const result = await service.getAll({
+        queryFilter: '"estados.estado_parametro_id":6774',
+      });
+
+      expect(paramsCrud().query).toBe('activo:true');
+      expect(result.Data.map((contrato) => contrato.id)).toEqual([1]);
     });
 
     it('getAll responde la forma liviana de antes: vigencia, tipo de contrato, contratista y estado actual', async () => {

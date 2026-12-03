@@ -34,8 +34,8 @@ const TIPO_PARAMETRO_VIGENCIA = 121;
 
 // Campos con los que el MF filtra la consulta de contratos y su nombre en
 // contrato_general del CRUD. Los demás se envían tal cual (id,
-// unidad_ejecutora_id, estados.estado_parametro_id...). vigencia y
-// fechaCreacion se traducen aparte.
+// unidad_ejecutora_id...). vigencia y fechaCreacion se traducen aparte;
+// estados.estado_parametro_id lo filtra el MID sobre el estado actual.
 const CAMPOS_FILTRO_CONTRATO: Record<string, string> = {
   tipoContratoId: 'tipo_contrato_id',
   numeroElaboracion: 'consecutivo_elaboracion',
@@ -357,11 +357,11 @@ export class ContratoGeneralService {
       const fields = CAMPOS_LISTADO;
       const include = 'estados';
       const vigencias = await this.consultarVigencias();
-      const queryBase = { activo: true, 'estados.actual': true };
-      const queryFilter = this.filtroContratosACrud(
-        queryParams.queryFilter,
-        vigencias,
-      );
+      const queryBase = { activo: true };
+      // El estado no va al CRUD: el MID toma el estado actual de cada
+      // contrato y filtra por él.
+      const { 'estados.estado_parametro_id': estadoFiltro, ...queryFilter } =
+        this.filtroContratosACrud(queryParams.queryFilter, vigencias);
 
       const query = { ...queryBase, ...queryFilter };
 
@@ -393,6 +393,10 @@ export class ContratoGeneralService {
 
       const contratos = response.Data.map((contrato) =>
         this.aFormaListado(contrato, vigencias),
+      ).filter(
+        (contrato) =>
+          estadoFiltro == null ||
+          Number(contrato.estados?.estado_parametro_id) === Number(estadoFiltro),
       );
 
       const cacheParametros = await this.cargarCacheParametros();
@@ -441,11 +445,11 @@ export class ContratoGeneralService {
       const fields = CAMPOS_LISTADO;
       const include = 'estados';
       const vigencias = await this.consultarVigencias();
-      const queryBase = { activo: true, 'estados.actual': true };
-      const queryFilter = this.filtroContratosACrud(
-        queryParams.queryFilter,
-        vigencias,
-      );
+      const queryBase = { activo: true };
+      // El estado no va al CRUD: el MID toma el estado actual de cada
+      // contrato y filtra por él.
+      const { 'estados.estado_parametro_id': estadoFiltro, ...queryFilter } =
+        this.filtroContratosACrud(queryParams.queryFilter, vigencias);
 
       const query = { ...queryBase, ...queryFilter };
 
@@ -477,6 +481,10 @@ export class ContratoGeneralService {
 
       const contratos = response.Data.map((contrato) =>
         this.aFormaListado(contrato, vigencias),
+      ).filter(
+        (contrato) =>
+          estadoFiltro == null ||
+          Number(contrato.estados?.estado_parametro_id) === Number(estadoFiltro),
       );
 
       const cacheParametros = await this.cargarCacheParametros();
