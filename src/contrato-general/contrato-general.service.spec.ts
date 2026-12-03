@@ -37,6 +37,14 @@ function crearParametrosIndexados(): Map<number, Map<number, ParametroBase>> {
     [127, crearMapa([[302, 'Transferencia']])],
     [132, crearMapa([[10, 'Natural']])],
     [137, crearMapa([[1, 'Por suscribir']])],
+    // Vigencias (tipo 121): el Nombre es el año.
+    [
+      121,
+      crearMapa([
+        [9000, '2025'],
+        [9001, '2026'],
+      ]),
+    ],
   ]);
 }
 
@@ -585,22 +593,12 @@ describe('ContratoGeneralService', () => {
   });
 
   describe('consulta del listado (getAll y getAllWithIds)', () => {
-    // Parámetros de vigencia (tipo 121): el Nombre es el año.
-    const vigenciasCrud = {
-      data: {
-        Data: [
-          { Id: 9000, Nombre: '2025' },
-          { Id: 9001, Nombre: '2026' },
-        ],
-      },
-    };
-
+    // Las vigencias (tipo 121) salen del caché de parámetros: ver
+    // crearParametrosIndexados.
     const responder = (contratos: any[]) =>
-      crudGetMock.mockImplementation(async (url: string) =>
-        url === 'parametro'
-          ? vigenciasCrud
-          : { data: { Data: contratos, Metadata: { total: contratos.length } } },
-      );
+      crudGetMock.mockResolvedValue({
+        data: { Data: contratos, Metadata: { total: contratos.length } },
+      });
 
     const paramsCrud = () =>
       crudGetMock.mock.calls.find(([url]) => url === 'contratos-generales')?.[1]
@@ -645,9 +643,8 @@ describe('ContratoGeneralService', () => {
         ),
       );
       expect(params).toMatchObject({ include: 'estados', limit: 20, offset: 40 });
-      expect(crudGetMock).toHaveBeenCalledWith('parametro', {
-        params: { query: 'TipoParametroId.Id:121', fields: 'Id,Nombre', limit: 0 },
-      });
+      expect(getParametrosIndexados).toHaveBeenCalledWith(['121']);
+      expect(crudGetMock).not.toHaveBeenCalledWith('parametro', expect.anything());
     });
 
     it('sin queryFilter consulta los contratos activos con su estado actual y solo los campos del listado', async () => {

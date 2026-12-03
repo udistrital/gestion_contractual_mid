@@ -13,13 +13,11 @@ import {
   ResponseMetadata,
   ContratoResponse,
   ParametroBase,
-  StandardResponse,
 } from '../interfaces/responses.interface';
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
 import { datos } from './conf';
 import { ParametroService } from '../parametro/parametro.service';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
-import { ParametrosCrudService } from '../services/parametros-crud.service';
 import { ProveedoresMidService } from '../services/proveedores-mid.service';
 import { RespuestaServicio } from '../services/servicio-http.base';
 import {
@@ -79,7 +77,6 @@ export class ContratoGeneralService {
     private readonly parametrosCrud: ParametroService,
     private readonly gestionContractualCrud: GestionContractualCrudService,
     private readonly proveedoresMid: ProveedoresMidService,
-    private readonly parametrosCrudService: ParametrosCrudService,
   ) {}
 
   private readonly parameterMap = {
@@ -594,30 +591,18 @@ export class ContratoGeneralService {
     return resultado;
   }
 
-  // Año de cada vigencia por el Id de su parámetro, activas e inactivas, como
-  // en el MF (vigencia.service).
+  // Año de cada vigencia por el Id de su parámetro, tomado del caché de
+  // parámetros (solo guarda los activos).
   private async consultarVigencias(): Promise<Map<number, string>> {
-    const res = validarRespuesta(
-      await this.parametrosCrudService.get<StandardResponse<ParametroBase[]>>(
-        'parametro',
-        {
-          params: {
-            query: `TipoParametroId.Id:${TIPO_PARAMETRO_VIGENCIA}`,
-            fields: 'Id,Nombre',
-            limit: 0,
-          },
-          reintentos: true,
-        },
-      ),
-    );
-    // parametros_crud responde [{}] cuando el tipo no tiene registros
+    const parametros = await this.parametrosCrud.getParametrosIndexados([
+      String(TIPO_PARAMETRO_VIGENCIA),
+    ]);
+    const vigencias = parametros.get(TIPO_PARAMETRO_VIGENCIA) ?? new Map();
     return new Map(
-      res.Data.filter((parametro) => parametro?.Id != null).map(
-        (parametro): [number, string] => [
-          parametro.Id,
-          String(parametro.Nombre).trim(),
-        ],
-      ),
+      [...vigencias.values()].map((parametro): [number, string] => [
+        parametro.Id,
+        String(parametro.Nombre).trim(),
+      ]),
     );
   }
 
