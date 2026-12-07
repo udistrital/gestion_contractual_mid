@@ -888,6 +888,50 @@ export class ContratoGeneralService {
     }
   }
 
+  async crearContrato(body: Record<string, any>): Promise<any> {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw this.solicitudInvalida(
+        'El cuerpo de la solicitud debe ser un objeto válido',
+      );
+    }
+    const unidadId = Number(body.unidad_ejecutora_id);
+    if (!Number.isInteger(unidadId) || unidadId <= 0) {
+      throw this.solicitudInvalida(
+        'unidad_ejecutora_id es obligatorio y debe ser un entero positivo',
+      );
+    }
+
+    return this.escribirCrud(() =>
+      this.gestionContractualCrud.post(RECURSOS_CRUD.contratoGeneral, body),
+    );
+  }
+
+  async actualizarContrato(id: number, body: Record<string, any>): Promise<any> {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw this.solicitudInvalida(
+        'El cuerpo de la solicitud debe ser un objeto válido',
+      );
+    }
+    if (
+      body.unidad_ejecutora_id !== undefined &&
+      body.unidad_ejecutora_id !== null
+    ) {
+      const unidadId = Number(body.unidad_ejecutora_id);
+      if (!Number.isInteger(unidadId) || unidadId <= 0) {
+        throw this.solicitudInvalida(
+          'unidad_ejecutora_id debe ser un entero positivo',
+        );
+      }
+    }
+
+    return this.escribirCrud(() =>
+      this.gestionContractualCrud.put(
+        `${RECURSOS_CRUD.contratoGeneral}/${id}`,
+        body,
+      ),
+    );
+  }
+
   private solicitudInvalida(mensaje: string): BadRequestException {
     return new BadRequestException({
       Success: false,
