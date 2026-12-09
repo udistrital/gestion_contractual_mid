@@ -8,15 +8,32 @@ import { ContratoGeneralModule } from './../src/contrato-general/contrato-genera
 
 // e2e sin red real: POST /contratos-generales/estados?contrato_id= con el CRUD simulado con nock.
 // Verifica el orden (número antes del estado), el reintento ante un 409 de la única y la
-// validación de contrato_id (udistrital/argo_documentacion#414).
+// validación de contrato_id (udistrital/argo_documentacion#414) y la validación de la
+// transición con la máquina de estados (udistrital/argo_documentacion#428).
 const CRUD = 'http://crud.test/v1';
 const SUSCRITO = 6774;
+const POR_SUSCRIBIR = 6773;
+const EN_REVISION_JEFE = 6800;
+const APROBADO_JEFE = 6809;
+const EN_FIRMA_ORDENADOR = 6801;
+// C6 de Rectoría: el jefe envía al ordenador y el contrato pasa a SUSCRITO.
 const cambio = {
   estado_parametro_id: SUSCRITO,
-  estado_interno_parametro_id: 6802,
+  estado_interno_parametro_id: EN_FIRMA_ORDENADOR,
   usuario_id: 7,
   usuario_rol: 'JEFE_CONTRATACION_RECTOR',
 };
+// Consulta del estado interno actual que hace el MID antes de validar.
+const consultaEstadoActual = {
+  query: 'contrato_general_id.id:42,actual:true,activo:true',
+  sortby: 'fecha_creacion,id',
+  order: 'desc',
+  limit: '1',
+};
+const estadoActual = (estado_interno_parametro_id: number) => ({
+  Status: '200',
+  Data: [{ id: 2, estado_interno_parametro_id, actual: true }],
+});
 const RUTA = '/contratos-generales/estados?contrato_id=42';
 const contrato = {
   id: 42,
@@ -101,6 +118,9 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
     const crud = nock(CRUD)
       .get('/contratos-generales/42')
       .reply(200, { Status: '200', Data: contrato })
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(APROBADO_JEFE))
       .post('/contratos-generales/conteo-numero-contrato', {
         unidad_ejecutora_id: 6818,
         vigencia_id: 9001,
@@ -143,6 +163,9 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
     nock(CRUD)
       .get('/contratos-generales/42')
       .reply(200, { Data: contrato })
+      .get('/estados-contrato/')
+      .query(true)
+      .reply(200, estadoActual(APROBADO_JEFE))
       .post('/contratos-generales/conteo-numero-contrato')
       .times(2)
       .reply(200, { Success: true, Status: '200', Data: 4 })
@@ -161,10 +184,18 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
   });
 
   it('201: registra un estado sin número con el id de contrato_id', async () => {
-    const enRevision = { ...cambio, estado_parametro_id: 6775 };
+    // C4 de Rectoría: el jefe aprueba.
+    const enRevision = {
+      ...cambio,
+      estado_parametro_id: POR_SUSCRIBIR,
+      estado_interno_parametro_id: APROBADO_JEFE,
+    };
     const crud = nock(CRUD)
       .get('/contratos-generales/42')
       .reply(200, { Status: '200', Data: contrato })
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(EN_REVISION_JEFE))
       .post('/estados-contrato/', {
         ...enRevision,
         contrato_general_id: { id: 42 },
@@ -183,6 +214,65 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       Data: { estado: { id: 4, actual: true }, numero_contrato: null },
     });
     expect(crud.isDone()).toBe(true);
+  });
+
+  describe('máquina de estados (#428): no escribe una transición que la tabla no permite', () => {
+    const sinEscribir = () =>
+      nock(CRUD)
+        .post(/.*/)
+        .reply(201, { Data: { id: 9 } })
+        .put(/.*/)
+        .reply(200, { Data: {} });
+
+    it.each([
+      [
+        '409 si el estado actual del contrato ya no es el de origen',
+        EN_REVISION_JEFE,
+        cambio,
+        409,
+      ],
+      [
+        '403 si el rol no es el del jefe de la unidad del contrato',
+        APROBADO_JEFE,
+        { ...cambio, usuario_rol: 'JEFE_CONTRATACION_IDEXUD' },
+        403,
+      ],
+    ])('%s', async (_caso, actual, cuerpo, status) => {
+      nock(CRUD)
+        .get('/contratos-generales/42')
+        .reply(200, { Status: '200', Data: contrato })
+        .get('/estados-contrato/')
+        .query(consultaEstadoActual)
+        .reply(200, estadoActual(actual));
+      const escritura = sinEscribir();
+
+      const res = await request(app.getHttpServer())
+        .post(RUTA)
+        .send(cuerpo)
+        .expect(status);
+
+      expect(res.body).toEqual(
+        expect.objectContaining({ Success: false, Status: status }),
+      );
+      expect(escritura.isDone()).toBe(false);
+    });
+
+    it('422 si la unidad ejecutora no tiene flujo de aprobación', async () => {
+      nock(CRUD)
+        .get('/contratos-generales/42')
+        .reply(200, {
+          Status: '200',
+          Data: { ...contrato, unidad_ejecutora_id: 6820 },
+        })
+        .get('/estados-contrato/')
+        .query(true)
+        .reply(200, estadoActual(APROBADO_JEFE));
+      const escritura = sinEscribir();
+
+      await request(app.getHttpServer()).post(RUTA).send(cambio).expect(422);
+
+      expect(escritura.isDone()).toBe(false);
+    });
   });
 
   describe('contrato_id', () => {
