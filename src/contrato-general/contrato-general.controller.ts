@@ -228,6 +228,10 @@ export class ContratoGeneralController {
   @ApiOperation({
     summary:
       'Registra un estado del contrato; al pasar a SUSCRITO asigna el número de contrato',
+    description:
+      'Antes de escribir valida el cambio con la máquina de estados de la unidad ejecutora del contrato: ' +
+      'desde su estado interno actual debe existir una transición hacia estado_interno_parametro_id, ' +
+      'con ese estado_parametro_id y autorizada para usuario_rol.',
   })
   @ApiQuery({
     name: 'contrato_id',
@@ -248,8 +252,21 @@ export class ContratoGeneralController {
     description:
       'contrato_id ausente o inválido, cuerpo inválido, contrato sin vigencia o unidad sin prefijo',
   })
+  @ApiResponse({
+    status: 403,
+    description: 'usuario_rol no está autorizado para esa transición (máquina de estados)',
+  })
   @ApiResponse({ status: 404, description: 'Contrato no encontrado' })
-  @ApiResponse({ status: 409, description: 'El número chocó dos veces con otro contrato' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'El estado actual del contrato no permite ese cambio (o cambió antes de la solicitud), ' +
+      'o el número chocó dos veces con otro contrato',
+  })
+  @ApiResponse({
+    status: 422,
+    description: 'La unidad ejecutora del contrato no tiene flujo de aprobación definido',
+  })
   async registrarEstado(
     @Query('contrato_id', ContratoIdPipe) contratoId: number,
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))

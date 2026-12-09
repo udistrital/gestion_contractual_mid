@@ -28,6 +28,7 @@ import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 import { aQueryCrud } from '../utils/query-crud.utils';
 import { environment } from 'src/environments/environment';
 import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
+import { validarCambioEstado } from './maquina-estados';
 
 // Tipo de parámetro de las vigencias: el Nombre de cada parámetro es el año.
 const TIPO_PARAMETRO_VIGENCIA = 121;
@@ -819,6 +820,9 @@ export class ContratoGeneralService {
   // a mitad encuentra el número y no genera otro.
   async registrarEstado(id: number, cambio: RegistrarEstadoContratoDto) {
     const contrato = await this.leerContratoCrud(id);
+    // Antes de asignar el número o escribir: la transición debe figurar en la
+    // máquina de estados de la unidad ejecutora del contrato (#428).
+    await this.validarTransicion(contrato, cambio);
     let numeroContrato: string | null = contrato.numero_contrato || null;
 
     if (
@@ -835,6 +839,72 @@ export class ContratoGeneralService {
       }),
     );
     return { estado: data?.Data ?? null, numero_contrato: numeroContrato };
+  }
+
+  /**
+   * Valida el cambio contra la máquina de estados desde el estado interno actual
+   * del contrato: 422 si la unidad no tiene flujo, 409 si el estado actual no
+   * permite ese destino (o cambió antes de esta solicitud) y 403 si el rol no
+   * está autorizado. El rol aún llega en el cuerpo: validarlo contra el token
+   * queda pendiente (ver #430).
+   */
+  private async validarTransicion(
+    contrato: any,
+    cambio: RegistrarEstadoContratoDto,
+  ): Promise<void> {
+    const unidad = Number(contrato.unidad_ejecutora_id);
+    const actual = await this.leerEstadoInternoActual(contrato.id);
+    const validacion = validarCambioEstado(
+      unidad,
+      actual,
+      cambio.estado_interno_parametro_id,
+      cambio.estado_parametro_id,
+      cambio.usuario_rol,
+    );
+    // Sin strictNullChecks, `in` es lo que estrecha la unión.
+    if (!('motivo' in validacion)) return;
+
+    const respuestas = {
+      unidad: [
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        `La unidad ejecutora ${unidad} no tiene un flujo de aprobación definido`,
+      ],
+      estado: [
+        HttpStatus.CONFLICT,
+        'El estado actual del contrato no permite este cambio. Actualice la consulta e intente de nuevo',
+      ],
+      rol: [
+        HttpStatus.FORBIDDEN,
+        `El rol ${cambio.usuario_rol} no puede realizar este cambio de estado en el contrato`,
+      ],
+    } as const;
+    const [status, mensaje] = respuestas[validacion.motivo];
+    this.logger.warn(
+      `Cambio de estado rechazado (${validacion.motivo}): contrato ${contrato.id}, ` +
+        `unidad ${unidad}, actual ${actual}, destino ${cambio.estado_interno_parametro_id}, ` +
+        `rol ${cambio.usuario_rol}`,
+    );
+    throw new HttpException(
+      { Success: false, Status: status, Message: mensaje, Data: null },
+      status,
+    );
+  }
+
+  /** Estado interno actual del contrato, o `null` si aún no tiene estados. */
+  private async leerEstadoInternoActual(id: number): Promise<number | null> {
+    const data = await this.escribirCrud(() =>
+      this.gestionContractualCrud.get(`${RECURSOS_CRUD.estadoContrato}/`, {
+        params: {
+          query: `contrato_general_id.id:${id},actual:true,activo:true`,
+          sortby: 'fecha_creacion,id',
+          order: 'desc',
+          limit: 1,
+        },
+      }),
+    );
+    const estados: any[] = Array.isArray(data?.Data) ? data.Data : [];
+    const actual = estados.find((e) => e?.estado_interno_parametro_id);
+    return actual ? Number(actual.estado_interno_parametro_id) : null;
   }
 
   private async leerContratoCrud(id: number): Promise<any> {
