@@ -257,6 +257,56 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       expect(escritura.isDone()).toBe(false);
     });
 
+    // El error del CRUD (customerror de utils_oas) llega al cliente con su estado y cuerpo
+    // sin cambios, también cuando su estado coincide con los de la validación (403/409/422).
+    const errorCrud = (status: number) => ({
+      Success: false,
+      Status: String(status),
+      Message: `error ${status} del CRUD`,
+      Data: { detalle: 'cuerpo original' },
+    });
+
+    it('propaga tal cual el error del CRUD al consultar el estado actual', async () => {
+      nock(CRUD)
+        .get('/contratos-generales/42')
+        .reply(200, { Status: '200', Data: contrato })
+        .get('/estados-contrato/')
+        .query(consultaEstadoActual)
+        .reply(500, errorCrud(500));
+      const escritura = sinEscribir();
+
+      const res = await request(app.getHttpServer())
+        .post(RUTA)
+        .send(cambio)
+        .expect(500);
+
+      expect(res.body).toEqual(errorCrud(500));
+      expect(escritura.isDone()).toBe(false);
+    });
+
+    it('propaga tal cual un 403 del CRUD al registrar una transición permitida', async () => {
+      const aprobar = {
+        ...cambio,
+        estado_parametro_id: POR_SUSCRIBIR,
+        estado_interno_parametro_id: APROBADO_JEFE,
+      };
+      nock(CRUD)
+        .get('/contratos-generales/42')
+        .reply(200, { Status: '200', Data: contrato })
+        .get('/estados-contrato/')
+        .query(consultaEstadoActual)
+        .reply(200, estadoActual(EN_REVISION_JEFE))
+        .post('/estados-contrato/')
+        .reply(403, errorCrud(403));
+
+      const res = await request(app.getHttpServer())
+        .post(RUTA)
+        .send(aprobar)
+        .expect(403);
+
+      expect(res.body).toEqual(errorCrud(403));
+    });
+
     it('422 si la unidad ejecutora no tiene flujo de aprobación', async () => {
       nock(CRUD)
         .get('/contratos-generales/42')
