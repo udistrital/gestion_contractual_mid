@@ -27,8 +27,8 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
       TRANSICIONES[unidad]
         .filter(
           (t) =>
-            t.destino !== EI.EN_AJUSTE_CONTRATISTA &&
-            !t.origen.includes(EI.EN_AJUSTE_CONTRATISTA),
+            t.destino !== EI.AJUSTE_CONTRATISTA &&
+            !t.origen.includes(EI.AJUSTE_CONTRATISTA),
         )
         .forEach((t) =>
           t.origen.forEach((origen) =>
@@ -103,9 +103,9 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
     ).toEqual({ permitido: false, motivo: 'rol' });
   });
 
-  // Solo aplica mientras Parámetros no cree EN_AJUSTE_CONTRATISTA (id 0).
-  (EI.EN_AJUSTE_CONTRATISTA === 0 ? it : it.skip)(
-    'no acepta transiciones hacia o desde un estado sin id (EN_AJUSTE_CONTRATISTA en 0)',
+  // Solo aplica mientras Parámetros no cree AJUSTE_CONTRATISTA (id 0).
+  (EI.AJUSTE_CONTRATISTA === 0 ? it : it.skip)(
+    'no acepta transiciones hacia o desde un estado sin id (AJUSTE_CONTRATISTA en 0)',
     () => {
       expect(
         validarCambioEstado(

@@ -160,7 +160,7 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
     evento: EVENTOS.SOLICITAR_AJUSTE,
     actividad: 'Revisar Contrato Firmado por las partes y póliza',
     roles: [ROLES.ABOGADO_RECTORIA],
-    destino: EI.EN_AJUSTE_CONTRATISTA,
+    destino: EI.AJUSTE_CONTRATISTA,
     estadoGeneral: EG.SUSCRITO,
     pendiente: ['P12'],
   },
@@ -174,7 +174,7 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
   },
   {
     // Actor por definir en la matriz: se restringe al abogado (a) que solicitó el ajuste.
-    origen: [EI.EN_AJUSTE_CONTRATISTA],
+    origen: [EI.AJUSTE_CONTRATISTA],
     evento: EVENTOS.ENVIAR_A_CONTRATISTA,
     actividad: 'Sin actividad definida en el diagrama',
     roles: [ROLES.ABOGADO_RECTORIA],
@@ -297,7 +297,7 @@ const TRANSICIONES_IDEXUD: TransicionEstado[] = [
     evento: EVENTOS.SOLICITAR_AJUSTE,
     actividad: 'Revisar Contrato Firmado por las partes y póliza',
     roles: [ROLES.ABOGADO_IDEXUD],
-    destino: EI.EN_AJUSTE_CONTRATISTA,
+    destino: EI.AJUSTE_CONTRATISTA,
     estadoGeneral: EG.SUSCRITO,
     pendiente: ['P12'],
   },
@@ -312,7 +312,7 @@ const TRANSICIONES_IDEXUD: TransicionEstado[] = [
   {
     // Actor por definir en la matriz: se restringe al abogado (a) que solicitó el ajuste.
     // Al volver a EN_FIRMA_CONTRATISTA, el ordenador del gasto firma de nuevo.
-    origen: [EI.EN_AJUSTE_CONTRATISTA],
+    origen: [EI.AJUSTE_CONTRATISTA],
     evento: EVENTOS.ENVIAR_A_CONTRATISTA,
     actividad: 'Sin actividad definida en el diagrama',
     roles: [ROLES.ABOGADO_IDEXUD],
@@ -327,7 +327,7 @@ export const TRANSICIONES: { [unidadEjecutora: number]: TransicionEstado[] } = {
   [UE.IDEXUD]: TRANSICIONES_IDEXUD,
 };
 
-/** Id de un estado que Parámetros aún no ha creado (p. ej. EN_AJUSTE_CONTRATISTA en 0). */
+/** Id de un estado que Parámetros aún no ha creado (p. ej. AJUSTE_CONTRATISTA en 0). */
 const SIN_ID = 0;
 
 /** Una fila que pasa por un estado sin id no se acepta hasta que exista el parámetro. */
