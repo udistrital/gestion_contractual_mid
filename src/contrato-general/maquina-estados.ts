@@ -3,8 +3,8 @@ import { environment } from 'src/environments/environment';
 /**
  * Máquina de estados del flujo de aprobación de minuta.
  *
- * COPIA de gestion_contractual_mf/src/app/utils/maquina-estados.ts (tabla y
- * resolverTransicion): cualquier cambio en las filas se hace en los dos proyectos.
+ * COPIA de la tabla de gestion_contractual_mf/src/app/utils/maquina-estados.ts:
+ * cualquier cambio en las filas se hace en los dos proyectos.
  * El MF la usa para mostrar acciones y decidir el estado destino; el MID, para
  * rechazar al registrar un estado que la tabla no permite (#428).
  *
@@ -326,28 +326,6 @@ export const TRANSICIONES: { [unidadEjecutora: number]: TransicionEstado[] } = {
   [UE.RECTORIA]: TRANSICIONES_RECTORIA,
   [UE.IDEXUD]: TRANSICIONES_IDEXUD,
 };
-
-/**
- * Devuelve la transición permitida para la unidad ejecutora, el estado interno actual
- * (`null` si el contrato aún no existe), el evento y el rol. Devuelve `null` si no figura
- * en la tabla: en ese caso la transición no está permitida y no debe modificar el estado.
- */
-export function resolverTransicion(
-  unidadEjecutora: number,
-  origen: number | null,
-  evento: Evento,
-  rol?: string,
-): TransicionEstado | null {
-  const transiciones = TRANSICIONES[unidadEjecutora] ?? [];
-  return (
-    transiciones.find(
-      (t) =>
-        t.evento === evento &&
-        t.origen.includes(origen) &&
-        (t.roles.length === 0 || (rol !== undefined && t.roles.includes(rol))),
-    ) ?? null
-  );
-}
 
 /** Id de un estado que Parámetros aún no ha creado (p. ej. EN_AJUSTE_CONTRATISTA en 0). */
 const SIN_ID = 0;
