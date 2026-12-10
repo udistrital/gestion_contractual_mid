@@ -79,8 +79,8 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
     expect(crudScope.isDone()).toBe(false);
   });
 
-  it('POST 201: abogado de Rectoría (ABOGADO_UND_01) registra en su unidad', async () => {
-    mockRoles(['ABOGADO_UND_01']);
+  it('POST 201: abogado de Rectoría (ABOGADO_CONTRATACION_RECTOR) registra en su unidad', async () => {
+    mockRoles(['ABOGADO_CONTRATACION_RECTOR']);
     const payload = {
       unidad_ejecutora_id: RECTORIA,
       vigencia_id: 9001,
@@ -125,7 +125,7 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
   });
 
   it('POST 409: propaga el conflicto de consecutivo del CRUD cuando la unidad sí está autorizada', async () => {
-    mockRoles(['ABOGADO_UND_02']);
+    mockRoles(['ABOGADO_CONTRATACION_IDEXUD']);
     nock('http://crud.test')
       .post('/v1/contratos-generales')
       .reply(409, { Success: false, Status: '409', Message: 'duplicate key' });
@@ -139,7 +139,7 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
   });
 
   it('PUT 403: impide a un abogado de Rectoría modificar un contrato existente de IDEXUD', async () => {
-    mockRoles(['ABOGADO_UND_01']);
+    mockRoles(['ABOGADO_CONTRATACION_RECTOR']);
     nock('http://crud.test')
       .get('/v1/contratos-generales/42')
       .reply(200, { Success: true, Status: '200', Data: { id: 42, unidad_ejecutora_id: IDEXUD } });
@@ -168,7 +168,7 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
   });
 
   it('PUT 200: abogado de ambas unidades actualiza contratos de Rectoría e IDEXUD', async () => {
-    mockRoles(['ABOGADO_UND_01', 'ABOGADO_UND_02']);
+    mockRoles(['ABOGADO_CONTRATACION_RECTOR', 'ABOGADO_CONTRATACION_IDEXUD']);
     nock('http://crud.test')
       .get('/v1/contratos-generales/42')
       .reply(200, { Success: true, Status: '200', Data: { id: 42, unidad_ejecutora_id: IDEXUD } });

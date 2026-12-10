@@ -64,9 +64,7 @@ describe('AutorizacionUnidadService (#430)', () => {
 
   it.each([
     ['ABOGADO_CONTRATACION_RECTOR', RECTORIA, IDEXUD],
-    ['ABOGADO_UND_01', RECTORIA, IDEXUD],
     ['ABOGADO_CONTRATACION_IDEXUD', IDEXUD, RECTORIA],
-    ['ABOGADO_UND_02', IDEXUD, RECTORIA],
   ])(
     'abogado de una unidad (%s) autoriza %i y rechaza %i con 403',
     async (rol, permitida, prohibida) => {
@@ -85,15 +83,15 @@ describe('AutorizacionUnidadService (#430)', () => {
     },
   );
 
-  it('no duplica la unidad cuando coexisten ambos esquemas de rol para la misma unidad', async () => {
-    simularSesion(['ABOGADO_CONTRATACION_RECTOR', 'ABOGADO_UND_01']);
+  it('no duplica la unidad cuando el mismo rol llega desde WSO2 y desde autenticacion_mid', async () => {
+    simularSesion(['ABOGADO_CONTRATACION_RECTOR'], ['ABOGADO_CONTRATACION_RECTOR']);
 
     const permisos = await service.obtenerPermisosUnidad('Bearer tok');
     expect(permisos.unidadesPermitidas).toEqual([RECTORIA]);
   });
 
   it('abogado de ambas unidades autoriza Rectoría e IDEXUD y rechaza otra unidad', async () => {
-    simularSesion(['ABOGADO_UND_01', 'ABOGADO_UND_02']);
+    simularSesion(['ABOGADO_CONTRATACION_RECTOR', 'ABOGADO_CONTRATACION_IDEXUD']);
 
     await expect(
       service.validarUnidadAutorizada('Bearer tok', RECTORIA),
