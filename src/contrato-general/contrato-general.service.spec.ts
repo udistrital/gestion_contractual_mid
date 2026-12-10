@@ -791,7 +791,7 @@ describe('ContratoGeneralService', () => {
         query: 'activo:true',
         // Nombres de Go: el CRUD en Beego busca cada campo así.
         fields:
-          'Id,VigenciaId,TipoContratoId,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,FechaCreacion,FechaModificacion',
+          'Id,VigenciaId,TipoContratoId,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,UnidadEjecutoraId,FechaCreacion,FechaModificacion',
         include: 'estados',
         limit: 10,
         offset: 0,
@@ -833,7 +833,7 @@ describe('ContratoGeneralService', () => {
       expect(result.Data.map((contrato) => contrato.id)).toEqual([1]);
     });
 
-    it('getAll responde la forma liviana de antes: vigencia, tipo de contrato, contratista y estado actual', async () => {
+    it('getAll responde la forma liviana: vigencia, tipo de contrato, unidad ejecutora, contratista y estado actual', async () => {
       // Con fields el CRUD responde las llaves con el nombre del campo en Go.
       responder([
         {
@@ -843,6 +843,7 @@ describe('ContratoGeneralService', () => {
           ProveedorNumeroDocumento: '123',
           TipoPersonaId: 10,
           ClaseProveedorId: 5,
+          UnidadEjecutoraId: 6818,
           FechaCreacion: '2026-01-10T08:00:00Z',
           FechaModificacion: '2026-01-11T08:00:00Z',
           estados: [
@@ -862,6 +863,10 @@ describe('ContratoGeneralService', () => {
           ],
         },
       ]);
+      // Aunque la unidad tenga nombre en Parámetros, el listado la deja como id.
+      const parametros = crearParametrosIndexados();
+      parametros.set(146, crearMapa([[6818, 'Unidad Ejecutora 01']]));
+      getParametrosIndexados.mockResolvedValue(parametros);
 
       const result = await service.getAll({});
 
@@ -869,6 +874,7 @@ describe('ContratoGeneralService', () => {
         id: 104,
         vigencia: '2026',
         tipo_contrato_id: 'Prestación de servicios',
+        unidad_ejecutora_id: 6818,
         fecha_creacion: '2026-01-10T08:00:00Z',
         fecha_modificacion: '2026-01-11T08:00:00Z',
         estados: {

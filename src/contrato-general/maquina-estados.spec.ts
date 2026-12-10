@@ -103,25 +103,28 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
     ).toEqual({ permitido: false, motivo: 'rol' });
   });
 
-  it('no acepta transiciones hacia o desde un estado sin id (EN_AJUSTE_CONTRATISTA en 0)', () => {
-    if (EI.EN_AJUSTE_CONTRATISTA !== 0) return;
-    expect(
-      validarCambioEstado(
-        UE.RECTORIA,
-        EI.FIRMADO_CONTRATISTA,
-        0,
-        EG.SUSCRITO,
-        ROLES.ABOGADO_RECTORIA,
-      ),
-    ).toEqual({ permitido: false, motivo: 'estado' });
-    expect(
-      validarCambioEstado(
-        UE.RECTORIA,
-        0,
-        EI.EN_FIRMA_CONTRATISTA,
-        EG.SUSCRITO,
-        ROLES.ABOGADO_RECTORIA,
-      ),
-    ).toEqual({ permitido: false, motivo: 'estado' });
-  });
+  // Solo aplica mientras Parámetros no cree EN_AJUSTE_CONTRATISTA (id 0).
+  (EI.EN_AJUSTE_CONTRATISTA === 0 ? it : it.skip)(
+    'no acepta transiciones hacia o desde un estado sin id (EN_AJUSTE_CONTRATISTA en 0)',
+    () => {
+      expect(
+        validarCambioEstado(
+          UE.RECTORIA,
+          EI.FIRMADO_CONTRATISTA,
+          0,
+          EG.SUSCRITO,
+          ROLES.ABOGADO_RECTORIA,
+        ),
+      ).toEqual({ permitido: false, motivo: 'estado' });
+      expect(
+        validarCambioEstado(
+          UE.RECTORIA,
+          0,
+          EI.EN_FIRMA_CONTRATISTA,
+          EG.SUSCRITO,
+          ROLES.ABOGADO_RECTORIA,
+        ),
+      ).toEqual({ permitido: false, motivo: 'estado' });
+    },
+  );
 });
