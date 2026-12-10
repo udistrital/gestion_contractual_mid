@@ -55,6 +55,7 @@ const CAMPOS_LISTADO = [
   'ProveedorNumeroDocumento',
   'TipoPersonaId',
   'ClaseProveedorId',
+  'UnidadEjecutoraId',
   'FechaCreacion',
   'FechaModificacion',
 ].join(',');
@@ -498,6 +499,12 @@ export class ContratoGeneralService {
           this.transformarContratos(batch, cacheParametros),
         ),
       );
+      // La unidad ejecutora queda como id (no como nombre): el MF elige las
+      // acciones del listado con la máquina de estados de la unidad.
+      const data = flatten(results).map((contrato, i) => ({
+        ...contrato,
+        unidad_ejecutora_id: contratos[i].unidad_ejecutora_id,
+      }));
 
       const metadata: ResponseMetadata = response.Metadata || {
         total: response.Data.length,
@@ -515,7 +522,7 @@ export class ContratoGeneralService {
       };
 
       return {
-        Data: flatten(results),
+        Data: data,
         Metadata: metadata,
       };
     } catch (error: any) {
@@ -570,6 +577,8 @@ export class ContratoGeneralService {
       id: contrato.id,
       vigencia: anios.get(contrato.vigencia_id) ?? null,
       tipo_contrato_id: contrato.tipo_contrato_id,
+      // El MF elige las acciones del listado con la máquina de estados de la unidad.
+      unidad_ejecutora_id: contrato.unidad_ejecutora_id,
       fecha_creacion: contrato.fecha_creacion,
       fecha_modificacion: contrato.fecha_modificacion,
     };
