@@ -15,15 +15,7 @@ const UNIDAD_POR_ROL_ABOGADO: ReadonlyArray<{ rol: string; unidadId: number }> =
       unidadId: environment.UNIDADES_EJECUTORAS.RECTORIA,
     },
     {
-      rol: 'ABOGADO_UND_01',
-      unidadId: environment.UNIDADES_EJECUTORAS.RECTORIA,
-    },
-    {
       rol: 'ABOGADO_CONTRATACION_IDEXUD',
-      unidadId: environment.UNIDADES_EJECUTORAS.IDEXUD,
-    },
-    {
-      rol: 'ABOGADO_UND_02',
       unidadId: environment.UNIDADES_EJECUTORAS.IDEXUD,
     },
   ];
@@ -42,7 +34,7 @@ export class AutorizacionUnidadService {
   constructor(
     private readonly wso2Oauth: Wso2OauthService,
     private readonly autenticacionMid: AutenticacionMidService,
-  ) {}
+  ) { }
 
   async obtenerPermisosUnidad(
     authorization?: string,
