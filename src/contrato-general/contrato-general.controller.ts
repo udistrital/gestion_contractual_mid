@@ -8,11 +8,15 @@ import {
   Logger,
   Param,
   Post,
+  Put,
   Body,
+  Headers,
+  Optional,
   ParseBoolPipe,
   DefaultValuePipe,
 } from '@nestjs/common';
 import { ContratoGeneralService } from './contrato-general.service';
+import { AutorizacionUnidadService } from './autorizacion-unidad.service';
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
 import { ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { StandardResponse } from '../interfaces/responses.interface';
@@ -26,7 +30,179 @@ export class ContratoGeneralController {
 
   constructor(
     private readonly contratoGeneralService: ContratoGeneralService,
+    @Optional()
+    private readonly autorizacionUnidadService?: AutorizacionUnidadService,
   ) {}
+
+  @Post()
+  @ApiOperation({
+    summary:
+      'Crea un contrato general validando que la unidad ejecutora esté autorizada para el rol del usuario',
+  })
+  @ApiResponse({ status: 201, description: 'Contrato creado en el CRUD' })
+  @ApiResponse({ status: 400, description: 'Cuerpo o unidad_ejecutora_id inválido' })
+  @ApiResponse({ status: 401, description: 'Token ausente o inválido' })
+  @ApiResponse({ status: 403, description: 'Unidad ejecutora no autorizada para el usuario' })
+  @ApiResponse({ status: 409, description: 'Consecutivo de elaboración en conflicto' })
+  async crearContrato(
+    @Body() body: Record<string, any>,
+    @Headers('authorization') authorization?: string,
+  ): Promise<any> {
+    try {
+      const unidadId = Number(body?.unidad_ejecutora_id);
+      if (!Number.isInteger(unidadId) || unidadId <= 0) {
+        throw new HttpException(
+          {
+            Success: false,
+            Status: HttpStatus.BAD_REQUEST,
+            Message:
+              'unidad_ejecutora_id es obligatorio y debe ser un entero positivo',
+            Data: null,
+          },
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      if (!this.autorizacionUnidadService) {
+        throw new HttpException(
+          {
+            Success: false,
+            Status: HttpStatus.INTERNAL_SERVER_ERROR,
+            Message: 'Servicio de autorización de unidad no disponible',
+            Data: null,
+          },
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      await this.autorizacionUnidadService.validarUnidadAutorizada(
+        authorization,
+        unidadId,
+      );
+
+      return await this.contratoGeneralService.crearContrato(body);
+    } catch (error) {
+      this.logger.error(
+        `Error en crearContrato: ${error.message}`,
+        error.stack,
+      );
+
+      if (error instanceof HttpException) {
+        throw error;
+      }
+
+      throw new HttpException(
+        {
+          Success: false,
+          Status: HttpStatus.INTERNAL_SERVER_ERROR,
+          Message: `Error interno del servidor: ${error.message}`,
+          Data: null,
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  @Put(':id')
+  @ApiOperation({
+    summary:
+      'Actualiza un contrato general validando que la unidad actual y la solicitada estén autorizadas para el usuario',
+  })
+  @ApiParam({ name: 'id', type: 'number', description: 'ID del contrato general' })
+  @ApiResponse({ status: 200, description: 'Contrato actualizado en el CRUD' })
+  @ApiResponse({ status: 400, description: 'ID o cuerpo inválido' })
+  @ApiResponse({ status: 401, description: 'Token ausente o inválido' })
+  @ApiResponse({ status: 403, description: 'Unidad ejecutora no autorizada para el usuario' })
+  @ApiResponse({ status: 404, description: 'Contrato no encontrado' })
+  async actualizarContrato(
+    @Param('id', ContratoIdPipe) id: number,
+    @Body() body: Record<string, any>,
+    @Headers('authorization') authorization?: string,
+  ): Promise<any> {
+    try {
+      if (!this.autorizacionUnidadService) {
+        throw new HttpException(
+          {
+            Success: false,
+            Status: HttpStatus.INTERNAL_SERVER_ERROR,
+            Message: 'Servicio de autorización de unidad no disponible',
+            Data: null,
+          },
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      const permisos =
+        await this.autorizacionUnidadService.obtenerPermisosUnidad(
+          authorization,
+        );
+
+      if (
+        body?.unidad_ejecutora_id !== undefined &&
+        body?.unidad_ejecutora_id !== null
+      ) {
+        const nuevaUnidad = Number(body.unidad_ejecutora_id);
+        if (!Number.isInteger(nuevaUnidad) || nuevaUnidad <= 0) {
+          throw new HttpException(
+            {
+              Success: false,
+              Status: HttpStatus.BAD_REQUEST,
+              Message: 'unidad_ejecutora_id debe ser un entero positivo',
+              Data: null,
+            },
+            HttpStatus.BAD_REQUEST,
+          );
+        }
+        if (!permisos.autoriza(nuevaUnidad)) {
+          throw new HttpException(
+            {
+              Success: false,
+              Status: HttpStatus.FORBIDDEN,
+              Message:
+                'No tiene permisos para operar contratos en la unidad ejecutora indicada',
+              Data: null,
+            },
+            HttpStatus.FORBIDDEN,
+          );
+        }
+      }
+
+      const actual = await this.contratoGeneralService.consultarInfoContrato(id);
+      if (!permisos.autoriza(Number(actual?.unidad_ejecutora_id))) {
+        throw new HttpException(
+          {
+            Success: false,
+            Status: HttpStatus.FORBIDDEN,
+            Message:
+              'No tiene permisos para modificar un contrato perteneciente a otra unidad ejecutora',
+            Data: null,
+          },
+          HttpStatus.FORBIDDEN,
+        );
+      }
+
+      return await this.contratoGeneralService.actualizarContrato(id, body);
+    } catch (error) {
+      this.logger.error(
+        `Error en actualizarContrato: ${error.message}`,
+        error.stack,
+      );
+
+      if (error instanceof HttpException) {
+        throw error;
+      }
+
+      throw new HttpException(
+        {
+          Success: false,
+          Status: HttpStatus.INTERNAL_SERVER_ERROR,
+          Message: `Error interno del servidor: ${error.message}`,
+          Data: null,
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
 
   @Get(':id')
   @ApiOperation({
