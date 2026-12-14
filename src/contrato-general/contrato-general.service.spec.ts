@@ -845,5 +845,75 @@ describe('ContratoGeneralService', () => {
         fecha_aprobado: '2026-02-05T14:30:00Z',
       });
     });
+
+    it('usa tipo_persona de proveedores_mid cuando tipo_persona_id no está en Parámetros 132 (#426)', async () => {
+      const contratosMock = [
+        {
+          Id: 301,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          ProveedorNumeroDocumento: '1032365185',
+          TipoPersonaId: 6711,
+          estados: [{ id: 20, contrato_general_id: { id: 301 }, estado_parametro_id: 1, actual: true }],
+        },
+        {
+          Id: 302,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          ProveedorNumeroDocumento: '900123456',
+          TipoPersonaId: 6712,
+          estados: [{ id: 21, contrato_general_id: { id: 302 }, estado_parametro_id: 1, actual: true }],
+        },
+      ];
+      mockedAxios.get = jest.fn((url: string, config?: any) => {
+        if (url.includes('contratistas?id=1032365185')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              Data: {
+                proveedor: {
+                  nombre_completo_proveedor: 'JUAN PABLO MORENO RICO',
+                  tipo_persona: 'NATURAL',
+                },
+              },
+            },
+          });
+        }
+        if (url.includes('contratistas?id=900123456')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              Data: {
+                proveedor: {
+                  nombre_completo_proveedor: 'EMPRESA DEMO SAS',
+                  tipo_persona: { valor: 'JURIDICA' },
+                },
+              },
+            },
+          });
+        }
+        return Promise.resolve({
+          status: 200,
+          data:
+            url.includes('parametro')
+              ? vigenciasCrud.data
+              : { Data: contratosMock, Metadata: { total: 2 } },
+        });
+      }) as any;
+
+      const resAll = await service.getAll({});
+      expect(resAll.Data[0].contratista.tipo_persona_id).toBe('Persona Natural');
+      expect(resAll.Data[1].contratista.tipo_persona_id).toBe('Persona Jurídica');
+
+      const resWithIds = await service.getAllWithIds({});
+      expect(resWithIds.Data[0].contratista).toMatchObject({
+        tipo_persona_id: 6711,
+        tipo_persona: 'Persona Natural',
+      });
+      expect(resWithIds.Data[1].contratista).toMatchObject({
+        tipo_persona_id: 6712,
+        tipo_persona: 'Persona Jurídica',
+      });
+    });
   });
 });
