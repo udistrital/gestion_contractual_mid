@@ -165,6 +165,11 @@ paths:
       tags: *ref_1
   /contratos-generales/estados:
     post:
+      description: >-
+        Antes de escribir valida el cambio con la máquina de estados de la
+        unidad ejecutora del contrato: desde su estado interno actual debe
+        existir una transición hacia estado_interno_parametro_id, con ese
+        estado_parametro_id y autorizada para usuario_rol.
       operationId: ContratoGeneralController_registrarEstado
       parameters:
         - name: contrato_id
@@ -190,10 +195,20 @@ paths:
           description: >-
             contrato_id ausente o inválido, cuerpo inválido, contrato sin
             vigencia o unidad sin prefijo
+        '403':
+          description: >-
+            usuario_rol no está autorizado para esa transición (máquina de
+            estados)
         '404':
           description: Contrato no encontrado
         '409':
-          description: El número chocó dos veces con otro contrato
+          description: >-
+            El estado actual del contrato no permite ese cambio (o cambió antes
+            de la solicitud), o el número chocó dos veces con otro contrato
+        '422':
+          description: >-
+            La unidad ejecutora del contrato no tiene flujo de aprobación
+            definido
       summary: >-
         Registra un estado del contrato; al pasar a SUSCRITO asigna el número de
         contrato
