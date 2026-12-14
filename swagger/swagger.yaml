@@ -779,6 +779,16 @@ paths:
           schema:
             example: 6900
             type: number
+        - name: unidad_ejecutora_id
+          required: false
+          in: query
+          description: >-
+            Una o varias unidades ejecutoras separadas por coma
+            (contrato_general.unidad_ejecutora_id, Parámetros tipo 146); cada
+            unidad ve solo sus contratos
+          schema:
+            example: '6818'
+            type: string
       responses:
         '200':
           description: Contratos consultados exitosamente
