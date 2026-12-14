@@ -196,16 +196,17 @@ export class ContratoGeneralService {
           const tipoPersonaMap = cacheParametros.get(
             this.parameterMap.tipo_persona_id,
           );
-          if (
-            tipoPersonaMap &&
-            contratoTransformado.contratista.tipo_persona_id != null
-          ) {
-            ids
-              ? contratoTransformado.contratista.tipo_persona
-              : (contratoTransformado.contratista.tipo_persona_id =
-                  tipoPersonaMap.get(
-                    contratoTransformado.contratista.tipo_persona_id,
-                  )?.Nombre ?? contratoTransformado.contratista.tipo_persona_id);
+          const tipoPersonaIdRaw =
+            contratoTransformado.contratista.tipo_persona_id;
+          if (tipoPersonaMap && tipoPersonaIdRaw != null) {
+            const nombreParam = tipoPersonaMap.get(tipoPersonaIdRaw)?.Nombre;
+            if (ids) {
+              contratoTransformado.contratista.tipo_persona =
+                nombreParam ?? tipoPersonaIdRaw;
+            } else {
+              contratoTransformado.contratista.tipo_persona_id =
+                nombreParam ?? tipoPersonaIdRaw;
+            }
           }
         }
 
@@ -214,9 +215,17 @@ export class ContratoGeneralService {
           contratoRaw.contratista?.numero_documento ?? 'Desconocido';
 
         if (numeroDocumento !== 'Desconocido') {
-          const contratistaNombre =
-            await this.consultarProveedor(numeroDocumento);
-          contratoTransformado.contratista.nombre = contratistaNombre;
+          const proveedor = await this.consultarProveedor(numeroDocumento);
+          contratoTransformado.contratista.nombre = proveedor.nombre;
+
+          if (proveedor.tipoPersona) {
+            const claveTipo = ids ? 'tipo_persona' : 'tipo_persona_id';
+            const valorActual = contratoTransformado.contratista[claveTipo];
+            if (valorActual == null || typeof valorActual === 'number') {
+              contratoTransformado.contratista[claveTipo] =
+                proveedor.tipoPersona;
+            }
+          }
         }
 
         return contratoTransformado;
@@ -349,8 +358,17 @@ export class ContratoGeneralService {
           const numeroDocumento =
             contratoRaw.contratista.numero_documento ?? 'Desconocido';
           if (numeroDocumento !== 'Desconocido') {
-            contratoTransformado.contratista.nombre =
-              await this.consultarProveedor(numeroDocumento);
+            const proveedor = await this.consultarProveedor(numeroDocumento);
+            contratoTransformado.contratista.nombre = proveedor.nombre;
+            if (
+              proveedor.tipoPersona &&
+              (contratoTransformado.contratista.tipo_persona == null ||
+                typeof contratoTransformado.contratista.tipo_persona ===
+                  'number')
+            ) {
+              contratoTransformado.contratista.tipo_persona =
+                proveedor.tipoPersona;
+            }
           } else {
             contratoTransformado.contratista.nombre = null;
           }
@@ -696,17 +714,48 @@ export class ContratoGeneralService {
     };
   }
 
-  private async consultarProveedor(id: number): Promise<string | null> {
+  private formatearTipoPersonaProveedor(raw: any): string | null {
+    const texto =
+      typeof raw === 'string'
+        ? raw.trim()
+        : typeof raw?.valor === 'string'
+          ? raw.valor.trim()
+          : '';
+    if (!texto) {
+      return null;
+    }
+
+    const normalizado = texto
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase();
+
+    if (normalizado === 'NATURAL' || normalizado === 'PERSONA NATURAL') {
+      return 'Persona Natural';
+    }
+    if (normalizado === 'JURIDICA' || normalizado === 'PERSONA JURIDICA') {
+      return 'Persona Jurídica';
+    }
+    return texto;
+  }
+
+  private async consultarProveedor(
+    id: number,
+  ): Promise<{ nombre: string | null; tipoPersona: string | null }> {
     try {
       const data = validarRespuesta(
         await this.proveedoresMid.get<ContratoResponse>(
           `contratistas?id=${id}`,
         ),
       );
-      return data.Data.proveedor.nombre_completo_proveedor;
+      const proveedor = data?.Data?.proveedor;
+      return {
+        nombre: proveedor?.nombre_completo_proveedor ?? null,
+        tipoPersona: this.formatearTipoPersonaProveedor(proveedor?.tipo_persona),
+      };
     } catch (error) {
       console.error('Error en consultarProveedor:', error);
-      return null;
+      return { nombre: null, tipoPersona: null };
     }
   }
 
