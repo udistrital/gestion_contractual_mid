@@ -6,6 +6,8 @@ import { OrdenadorSupervisorMidService } from './ordenador-supervisor-mid.servic
 import { ParametrosCrudService } from './parametros-crud.service';
 import { ProveedoresMidService } from './proveedores-mid.service';
 import { TercerosCrudService } from './terceros-crud.service';
+import { Wso2OauthService } from './wso2-oauth.service';
+import { AutenticacionMidService } from './autenticacion-mid.service';
 
 // Servicios externos de la capa de servicios. Usan el ConfigService global.
 export const SERVICIOS_EXTERNOS = [
@@ -16,6 +18,8 @@ export const SERVICIOS_EXTERNOS = [
   ParametrosCrudService,
   ProveedoresMidService,
   TercerosCrudService,
+  Wso2OauthService,
+  AutenticacionMidService,
 ];
 
 @Module({
