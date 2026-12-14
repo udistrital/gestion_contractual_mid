@@ -37,6 +37,7 @@ function crearParametrosIndexados(): Map<number, Map<number, ParametroBase>> {
     [127, crearMapa([[302, 'Transferencia']])],
     [132, crearMapa([[10, 'Natural']])],
     [137, crearMapa([[1, 'Por suscribir']])],
+    [146, crearMapa([[6818, '01 - Rectoría'], [6819, '02 - IDEXUD']])],
     // Vigencias (tipo 121): el Nombre es el año.
     [
       121,
@@ -654,7 +655,7 @@ describe('ContratoGeneralService', () => {
         query: 'activo:true',
         // Nombres de Go: el CRUD en Beego busca cada campo así.
         fields:
-          'Id,VigenciaId,TipoContratoId,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,FechaCreacion,FechaModificacion',
+          'Id,NumeroContrato,ConsecutivoElaboracion,VigenciaId,UnidadEjecutoraId,TipoContratoId,ValorPesos,ValorContratoMe,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,FechaCreacion,FechaModificacion',
         include: 'estados',
         limit: 10,
         offset: 0,
@@ -792,6 +793,56 @@ describe('ContratoGeneralService', () => {
           clase_contratista: 42,
           nombre: 'Proveedor',
         },
+      });
+    });
+    it('getAll incluye número/consecutivo, unidad ejecutora, valor y fecha de aprobación cuando existen (#426)', async () => {
+      responder([
+        {
+          Id: 205,
+          NumeroContrato: 'REC-001',
+          ConsecutivoElaboracion: '15',
+          VigenciaId: 9001,
+          UnidadEjecutoraId: 6818,
+          TipoContratoId: 6540,
+          ValorPesos: 18500000,
+          ValorContratoMe: null,
+          ProveedorNumeroDocumento: '123',
+          TipoPersonaId: 10,
+          ClaseProveedorId: 5,
+          FechaCreacion: '2026-02-01T10:00:00Z',
+          FechaModificacion: '2026-02-02T10:00:00Z',
+          estados: [
+            {
+              id: 10,
+              contrato_general_id: { id: 205 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 6809,
+              fecha_creacion: '2026-02-05T14:30:00Z',
+              actual: false,
+            },
+            {
+              id: 11,
+              contrato_general_id: { id: 205 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 6801,
+              actual: true,
+            },
+          ],
+        },
+      ]);
+
+      const result = await service.getAll({});
+
+      expect(result.Data[0]).toMatchObject({
+        id: 205,
+        numero_contrato: 'REC-001',
+        consecutivo_elaboracion: '15',
+        vigencia: '2026',
+        unidad_ejecutora_id: '01 - Rectoría',
+        tipo_contrato_id: 'Prestación de servicios',
+        valor_pesos: 18500000,
+        fecha_creacion: '2026-02-01T10:00:00Z',
+        fecha_aprobado: '2026-02-05T14:30:00Z',
       });
     });
   });
