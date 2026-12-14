@@ -21,6 +21,8 @@ PROVEEDORES_MID_SERVICE= [Endpoint de info proveedores]
 TERCEROS_CRUD_SERVICE= [Endpoint terceros]
 CARGUE_MASIVO_MID_SERVERLESS= [Endpoint cargue masivo]
 ORDENADOR_SUPERVISOR_MID_SERVICE= [Endpoint info ordenadores y supervisores]
+WSO2_OAUTH_SERVICE= [Opcional: endpoint OAuth2 WSO2 para /userinfo]
+AUTENTICACION_MID_SERVICE= [Opcional: endpoint autenticacion_mid para /v1/token/userRol]
 
 ```
 **NOTA:** Las variables se asignan en una archivo privado .env.

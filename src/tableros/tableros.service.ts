@@ -23,7 +23,13 @@ export class TablerosService {
       const response = validarRespuesta(
         await this.gestionContractualCrud.get<StandardResponse<any[]>>(
           RECURSOS_CRUD.tablerosContratos,
-          { params: { vigencia_id: query.vigencia_id }, reintentos: true },
+          {
+            params: {
+              vigencia_id: query.vigencia_id,
+              unidad_ejecutora_id: query.unidad_ejecutora_id,
+            },
+            reintentos: true,
+          },
         ),
       );
       // Sin contratos el CRUD responde Data: []; otra forma es una falla, no un tablero vacío

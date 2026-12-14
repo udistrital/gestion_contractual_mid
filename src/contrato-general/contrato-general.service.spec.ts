@@ -414,9 +414,17 @@ describe('ContratoGeneralService', () => {
 
   describe('registrarEstado', () => {
     const SUSCRITO = 6774;
+    const POR_SUSCRIBIR = 6773;
+    const { BORRADOR, EN_REVISION_JEFE, APROBADO_JEFE, EN_REVISION_ORDENADOR } = {
+      BORRADOR: 6799,
+      EN_REVISION_JEFE: 6800,
+      APROBADO_JEFE: 6809,
+      EN_REVISION_ORDENADOR: 6821,
+    };
+    // E6 de IDEXUD: el jefe envía al ordenador y el contrato pasa a SUSCRITO.
     const cambio = {
       estado_parametro_id: SUSCRITO,
-      estado_interno_parametro_id: 6802,
+      estado_interno_parametro_id: EN_REVISION_ORDENADOR,
       usuario_id: 7,
       usuario_rol: 'JEFE_CONTRATACION_IDEXUD',
     };
@@ -425,6 +433,28 @@ describe('ContratoGeneralService', () => {
         Data: { id: 42, unidad_ejecutora_id: 6819, vigencia_id: 9001, numero_contrato: null, ...extra },
       },
     });
+    // El MID lee el contrato y su estado interno actual (por defecto APROBADO_JEFE).
+    const responder = (
+      extra: Record<string, unknown> = {},
+      actual: number | null = APROBADO_JEFE,
+    ) =>
+      crudGetMock.mockImplementation(async (url: string) =>
+        url === 'estados-contrato/'
+          ? {
+              data: {
+                Data:
+                  actual === null
+                    ? []
+                    : [{ estado_interno_parametro_id: actual, actual: true }],
+              },
+            }
+          : contrato(extra),
+      );
+    // La numeración de unidades sin flujo se prueba sin la máquina de estados.
+    const sinValidarFlujo = () =>
+      jest
+        .spyOn(service as any, 'validarTransicion')
+        .mockResolvedValue(undefined);
     const errorCrud = (status: number) =>
       Object.assign(new Error(String(status)), {
         isAxiosError: true,
@@ -440,25 +470,27 @@ describe('ContratoGeneralService', () => {
     });
 
     it('un estado que no es SUSCRITO solo se registra', async () => {
-      crudGetMock.mockResolvedValue(contrato());
-
-      const resultado = await service.registrarEstado(42, {
+      // E4 de IDEXUD: el jefe aprueba.
+      const aprobar = {
         ...cambio,
-        estado_parametro_id: 6773,
-      });
+        estado_parametro_id: POR_SUSCRIBIR,
+        estado_interno_parametro_id: APROBADO_JEFE,
+      };
+      responder({}, EN_REVISION_JEFE);
+
+      const resultado = await service.registrarEstado(42, aprobar);
 
       expect(resultado).toEqual({ estado: { id: 3, actual: true }, numero_contrato: null });
       expect(conteoPostMock).not.toHaveBeenCalled();
       expect(crudPutMock).not.toHaveBeenCalled();
       expect(crudPostMock).toHaveBeenCalledWith('estados-contrato/', {
-        ...cambio,
-        estado_parametro_id: 6773,
+        ...aprobar,
         contrato_general_id: { id: 42 },
       });
     });
 
     it('al pasar a SUSCRITO sin número, lo calcula y lo guarda antes del estado', async () => {
-      crudGetMock.mockResolvedValue(contrato());
+      responder();
       const orden: string[] = [];
       crudPutMock.mockImplementation(async () => (orden.push('put'), { data: {} }));
       crudPostMock.mockImplementation(async () => (orden.push('estado'), { data: { Data: { id: 3 } } }));
@@ -475,7 +507,7 @@ describe('ContratoGeneralService', () => {
     });
 
     it('si el contrato ya tiene número no genera otro', async () => {
-      crudGetMock.mockResolvedValue(contrato({ numero_contrato: 'ID-1' }));
+      responder({ numero_contrato: 'ID-1' });
 
       const resultado = await service.registrarEstado(42, cambio);
 
@@ -502,6 +534,7 @@ describe('ContratoGeneralService', () => {
         ]),
       );
       getParametrosIndexados.mockResolvedValue(mapaConUnidad);
+      sinValidarFlujo();
 
       crudGetMock.mockResolvedValue(contrato({ unidad_ejecutora_id: 6820 }));
       const resultado = await service.registrarEstado(42, cambio);
@@ -529,6 +562,7 @@ describe('ContratoGeneralService', () => {
         ]),
       );
       getParametrosIndexados.mockResolvedValue(mapaConUnidadSinCodigo);
+      sinValidarFlujo();
       crudGetMock.mockResolvedValue(contrato({ unidad_ejecutora_id: 6825 }));
 
       await expect(service.registrarEstado(42, cambio)).rejects.toBeInstanceOf(
@@ -542,6 +576,7 @@ describe('ContratoGeneralService', () => {
       ['sin vigencia_id', { vigencia_id: null }],
       ['con una unidad sin prefijo', { unidad_ejecutora_id: 9999 }],
     ])('responde 400 %s, sin escribir en el CRUD', async (_caso, extra) => {
+      sinValidarFlujo();
       crudGetMock.mockResolvedValue(contrato(extra));
 
       await expect(service.registrarEstado(42, cambio)).rejects.toBeInstanceOf(
@@ -552,7 +587,7 @@ describe('ContratoGeneralService', () => {
     });
 
     it('si el número choca (409) recalcula y reintenta una vez con el siguiente', async () => {
-      crudGetMock.mockResolvedValue(contrato());
+      responder();
       crudPutMock.mockRejectedValueOnce(errorCrud(409)).mockResolvedValueOnce({ data: {} });
 
       const resultado = await service.registrarEstado(42, cambio);
@@ -563,7 +598,7 @@ describe('ContratoGeneralService', () => {
     });
 
     it('si choca dos veces responde 409 y no registra el estado', async () => {
-      crudGetMock.mockResolvedValue(contrato());
+      responder();
       crudPutMock.mockRejectedValue(errorCrud(409));
 
       const error = await service.registrarEstado(42, cambio).catch((e) => e);
@@ -575,7 +610,7 @@ describe('ContratoGeneralService', () => {
     });
 
     it('si falla el estado después de guardar el número, propaga el error del CRUD', async () => {
-      crudGetMock.mockResolvedValue(contrato());
+      responder();
       crudPostMock.mockRejectedValue(errorCrud(500));
 
       const error = await service.registrarEstado(42, cambio).catch((e) => e);
@@ -590,6 +625,108 @@ describe('ContratoGeneralService', () => {
       const error = await service.registrarEstado(99, cambio).catch((e) => e);
 
       expect(error.getStatus()).toBe(404);
+    });
+
+    describe('validación con la máquina de estados (#428)', () => {
+      const rechazo = async (status: number, mensaje: string, datos = cambio) => {
+        const error = await service.registrarEstado(42, datos).catch((e) => e);
+        expect(error).toBeInstanceOf(HttpException);
+        expect(error.getStatus()).toBe(status);
+        expect(error.getResponse()).toEqual(
+          expect.objectContaining({ Success: false, Status: status, Message: expect.stringContaining(mensaje) }),
+        );
+        // Nada se escribe: ni número ni estado.
+        expect(conteoPostMock).not.toHaveBeenCalled();
+        expect(crudPutMock).not.toHaveBeenCalled();
+        expect(crudPostMock).not.toHaveBeenCalled();
+      };
+
+      it('consulta el estado actual activo del contrato en el CRUD', async () => {
+        responder();
+        await service.registrarEstado(42, cambio);
+        expect(crudGetMock).toHaveBeenCalledWith('estados-contrato/', {
+          params: {
+            query: 'contrato_general_id.id:42,actual:true,activo:true',
+            sortby: 'fecha_creacion,id',
+            order: 'desc',
+            limit: 1,
+          },
+        });
+      });
+
+      it('409 si el estado actual no permite ese destino (el contrato cambió antes)', async () => {
+        responder({}, EN_REVISION_JEFE);
+        await rechazo(409, 'estado actual del contrato no permite');
+      });
+
+      it('403 si el rol no está autorizado para la transición', async () => {
+        responder();
+        await rechazo(403, 'JEFE_CONTRATACION_RECTOR', {
+          ...cambio,
+          usuario_rol: 'JEFE_CONTRATACION_RECTOR',
+        });
+      });
+
+      it('422 si la unidad ejecutora no tiene flujo de aprobación', async () => {
+        responder({ unidad_ejecutora_id: 6820 });
+        await rechazo(422, 'no tiene un flujo de aprobación');
+      });
+
+      it('sin estados previos solo acepta el registro en BORRADOR del abogado(a) de la unidad', async () => {
+        const registro = {
+          estado_parametro_id: POR_SUSCRIBIR,
+          estado_interno_parametro_id: BORRADOR,
+          usuario_id: 7,
+          usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD',
+        };
+        responder({}, null);
+        await service.registrarEstado(42, registro);
+        expect(crudPostMock).toHaveBeenCalledTimes(1);
+
+        crudPostMock.mockClear();
+        await rechazo(403, 'ABOGADO_CONTRATACION_RECTOR', {
+          ...registro,
+          usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+        });
+      });
+
+      it('una respuesta vacía del CRUD ([{}]) se trata como contrato sin estado', async () => {
+        crudGetMock.mockImplementation(async (url: string) =>
+          url === 'estados-contrato/' ? { data: { Data: [{}] } } : contrato(),
+        );
+        await rechazo(409, 'estado actual');
+      });
+
+      it('acepta el paso automático encadenado por quien firma (E12 de IDEXUD)', async () => {
+        responder({ numero_contrato: 'ID-1' }, 6804);
+        await service.registrarEstado(42, {
+          estado_parametro_id: SUSCRITO,
+          estado_interno_parametro_id: 6801,
+          usuario_id: 7,
+          usuario_rol: 'PROVEEDOR',
+        });
+        expect(crudPostMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('la última firma de Rectoría no pasa sola a FIRMAS_COMPLETAS: la registra el abogado(a)', async () => {
+        const firmasCompletas = {
+          estado_parametro_id: SUSCRITO,
+          estado_interno_parametro_id: 6817,
+          usuario_id: 7,
+          usuario_rol: 'PROVEEDOR',
+        };
+        responder({ unidad_ejecutora_id: 6818, numero_contrato: 'R-1' }, 6802);
+        await rechazo(409, 'estado actual', firmasCompletas);
+
+        responder({ unidad_ejecutora_id: 6818, numero_contrato: 'R-1' }, 6804);
+        await rechazo(403, 'PROVEEDOR', firmasCompletas);
+
+        await service.registrarEstado(42, {
+          ...firmasCompletas,
+          usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+        });
+        expect(crudPostMock).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -697,7 +834,7 @@ describe('ContratoGeneralService', () => {
       expect(result.Data.map((contrato) => contrato.id)).toEqual([1]);
     });
 
-    it('getAll responde la forma liviana de antes: vigencia, tipo de contrato, contratista y estado actual', async () => {
+    it('getAll responde la forma liviana: vigencia, tipo de contrato, unidad ejecutora, contratista y estado actual', async () => {
       // Con fields el CRUD responde las llaves con el nombre del campo en Go.
       responder([
         {
@@ -707,6 +844,7 @@ describe('ContratoGeneralService', () => {
           ProveedorNumeroDocumento: '123',
           TipoPersonaId: 10,
           ClaseProveedorId: 5,
+          UnidadEjecutoraId: 6818,
           FechaCreacion: '2026-01-10T08:00:00Z',
           FechaModificacion: '2026-01-11T08:00:00Z',
           estados: [
@@ -726,6 +864,10 @@ describe('ContratoGeneralService', () => {
           ],
         },
       ]);
+      // Aunque la unidad tenga nombre en Parámetros, el listado la deja como id.
+      const parametros = crearParametrosIndexados();
+      parametros.set(146, crearMapa([[6818, 'Unidad Ejecutora 01']]));
+      getParametrosIndexados.mockResolvedValue(parametros);
 
       const result = await service.getAll({});
 
@@ -733,6 +875,7 @@ describe('ContratoGeneralService', () => {
         id: 104,
         vigencia: '2026',
         tipo_contrato_id: 'Prestación de servicios',
+        unidad_ejecutora_id: 6818,
         fecha_creacion: '2026-01-10T08:00:00Z',
         fecha_modificacion: '2026-01-11T08:00:00Z',
         estados: {
@@ -838,7 +981,7 @@ describe('ContratoGeneralService', () => {
         numero_contrato: 'REC-001',
         consecutivo_elaboracion: '15',
         vigencia: '2026',
-        unidad_ejecutora_id: '01 - Rectoría',
+        unidad_ejecutora_id: 6818,
         tipo_contrato_id: 'Prestación de servicios',
         valor_pesos: 18500000,
         fecha_creacion: '2026-02-01T10:00:00Z',

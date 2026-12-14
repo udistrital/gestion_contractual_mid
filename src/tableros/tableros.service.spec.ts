@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { Test, TestingModule } from '@nestjs/testing';
 import axios from 'axios';
 import { ContratosTableroQueryDto } from './dto/tableros.dto';
@@ -64,6 +65,23 @@ describe('TablerosService', () => {
     expect(getMock).toHaveBeenCalledWith('http://crud/v1/tableros/contratos', expect.objectContaining({
       params: { vigencia_id: 6900 },
     }));
+  });
+
+  it('envía al CRUD la unidad ejecutora para que cada unidad vea solo sus contratos', async () => {
+    getMock.mockResolvedValue({ status: 200, data: { Success: true, Data: [] } });
+
+    await service.getContratos({ vigencia_id: 6900, unidad_ejecutora_id: '6819' });
+    expect(getMock).toHaveBeenCalledWith('http://crud/v1/tableros/contratos', expect.objectContaining({
+      params: { vigencia_id: 6900, unidad_ejecutora_id: '6819' },
+    }));
+  });
+
+  it('el DTO acepta una o varias unidades ejecutoras y rechaza valores inválidos', () => {
+    const errores = (valor: string) =>
+      validateSync(plainToInstance(ContratosTableroQueryDto, { unidad_ejecutora_id: valor })).length;
+    expect(errores('6818')).toBe(0);
+    expect(errores('6818,6819')).toBe(0);
+    ['abc', '6818,', '0', '-1', '6818;6819'].forEach((valor) => expect(errores(valor)).toBe(1));
   });
 
   it('sin contratos responde una lista vacía', async () => {
