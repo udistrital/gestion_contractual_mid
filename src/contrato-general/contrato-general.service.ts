@@ -43,14 +43,21 @@ const CAMPOS_FILTRO_CONTRATO: Record<string, string> = {
   'contratista.tipo_persona_id': 'tipo_persona_id',
 };
 
+const ESTADO_INTERNO_APROBADO_JEFE = 6809;
+
 // Campos que se piden al CRUD para el listado, con el nombre del campo en Go
-// (el CRUD los busca así). Son los que pedía el MID al CRUD en NestJS:
-// vigencia, tipo_contrato_id y contratista, más id y fechas; estados llega con
-// include. Así la respuesta sigue igual de liviana.
+// (el CRUD los busca así). Incluye los datos que muestra la tabla de consulta
+// (número/consecutivo, unidad ejecutora, valor, tipo, contratista y fechas);
+// estados llega con include.
 const CAMPOS_LISTADO = [
   'Id',
+  'NumeroContrato',
+  'ConsecutivoElaboracion',
   'VigenciaId',
+  'UnidadEjecutoraId',
   'TipoContratoId',
+  'ValorPesos',
+  'ValorContratoMe',
   'ProveedorNumeroDocumento',
   'TipoPersonaId',
   'ClaseProveedorId',
@@ -241,13 +248,20 @@ export class ContratoGeneralService {
           }
         });
 
-        ['vigencia', 'fecha_creacion', 'fecha_modificacion'].forEach(
-          (campo) => {
-            if (contratoRaw[campo] !== undefined) {
-              contratoTransformado[campo] = contratoRaw[campo];
-            }
-          },
-        );
+        [
+          'numero_contrato',
+          'consecutivo_elaboracion',
+          'vigencia',
+          'valor_pesos',
+          'valor_contrato_me',
+          'fecha_creacion',
+          'fecha_modificacion',
+          'fecha_aprobado',
+        ].forEach((campo) => {
+          if (contratoRaw[campo] !== undefined) {
+            contratoTransformado[campo] = contratoRaw[campo];
+          }
+        });
 
         if (contratoRaw.estados) {
           contratoTransformado.estados = {
@@ -573,9 +587,24 @@ export class ContratoGeneralService {
       fecha_modificacion: contrato.fecha_modificacion,
     };
 
-    const actual = (Array.isArray(estados) ? estados : []).find(
-      (estado) => estado?.actual,
-    );
+    if (contrato.numero_contrato !== undefined) {
+      resultado.numero_contrato = contrato.numero_contrato;
+    }
+    if (contrato.consecutivo_elaboracion !== undefined) {
+      resultado.consecutivo_elaboracion = contrato.consecutivo_elaboracion;
+    }
+    if (contrato.unidad_ejecutora_id !== undefined) {
+      resultado.unidad_ejecutora_id = contrato.unidad_ejecutora_id;
+    }
+    if (contrato.valor_pesos !== undefined) {
+      resultado.valor_pesos = contrato.valor_pesos;
+    }
+    if (contrato.valor_contrato_me !== undefined) {
+      resultado.valor_contrato_me = contrato.valor_contrato_me;
+    }
+
+    const listaEstados = Array.isArray(estados) ? estados : [];
+    const actual = listaEstados.find((estado) => estado?.actual);
     if (actual) {
       // El CRUD entrega la llave foránea como el objeto del contrato.
       resultado.estados = {
@@ -583,6 +612,17 @@ export class ContratoGeneralService {
         contrato_general_id:
           actual.contrato_general_id?.id ?? actual.contrato_general_id,
       };
+    }
+
+    const estadoAprobado = listaEstados.find(
+      (estado) =>
+        Number(estado?.estado_interno_parametro_id) ===
+        ESTADO_INTERNO_APROBADO_JEFE,
+    );
+    const fechaAprobado =
+      estadoAprobado?.fecha_evento ?? estadoAprobado?.fecha_creacion;
+    if (fechaAprobado) {
+      resultado.fecha_aprobado = fechaAprobado;
     }
 
     if (
