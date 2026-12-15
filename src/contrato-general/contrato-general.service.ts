@@ -854,8 +854,8 @@ export class ContratoGeneralService {
    * Valida el cambio contra la máquina de estados desde el estado interno actual
    * del contrato: 422 si la unidad no tiene flujo, 409 si el estado actual no
    * permite ese destino (o cambió antes de esta solicitud) y 403 si el rol no
-   * está autorizado. El rol aún llega en el cuerpo: validarlo contra el token
-   * queda pendiente (ver #430).
+   * está autorizado. El controlador ya comprobó que el rol es del usuario según
+   * su token.
    */
   private async validarTransicion(
     contrato: any,

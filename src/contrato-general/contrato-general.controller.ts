@@ -447,8 +447,36 @@ export class ContratoGeneralController {
     @Query('contrato_id', ContratoIdPipe) contratoId: number,
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
     body: RegistrarEstadoContratoDto,
+    @Headers('authorization') authorization?: string,
   ): Promise<StandardResponse<any>> {
     try {
+      if (!this.autorizacionUnidadService) {
+        throw new HttpException(
+          {
+            Success: false,
+            Status: HttpStatus.INTERNAL_SERVER_ERROR,
+            Message: 'Servicio de autorización de unidad no disponible',
+            Data: null,
+          },
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      // El rol del cuerpo debe ser uno de los roles del usuario según su token.
+      const roles =
+        await this.autorizacionUnidadService.obtenerRolesUsuario(authorization);
+      if (!roles.includes(body.usuario_rol)) {
+        throw new HttpException(
+          {
+            Success: false,
+            Status: HttpStatus.FORBIDDEN,
+            Message: `El rol ${body.usuario_rol} no está asignado a su usuario`,
+            Data: null,
+          },
+          HttpStatus.FORBIDDEN,
+        );
+      }
+
       const result = await this.contratoGeneralService.registrarEstado(
         contratoId,
         body,

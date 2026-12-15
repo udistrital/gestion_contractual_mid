@@ -11,6 +11,19 @@ import { ContratoGeneralModule } from './../src/contrato-general/contrato-genera
 // validación de contrato_id (udistrital/argo_documentacion#414) y la validación de la
 // transición con la máquina de estados (udistrital/argo_documentacion#428).
 const CRUD = 'http://crud.test/v1';
+const TOKEN = 'Bearer tok-prueba';
+// Roles del usuario según su token (WSO2 userinfo + autenticacion_mid).
+const tokenConRoles = (roles: string[]) => {
+  const email = 'usuario@udistrital.edu.co';
+  nock('http://wso2.test')
+    .get('/oauth2/userinfo')
+    .matchHeader('authorization', TOKEN)
+    .reply(200, { email });
+  nock('http://authmid.test')
+    .post('/v1/token/userRol', { user: email })
+    .matchHeader('authorization', TOKEN)
+    .reply(200, { email, role: roles });
+};
 const SUSCRITO = 6774;
 const POR_SUSCRIBIR = 6773;
 const EN_REVISION_JEFE = 6800;
@@ -63,6 +76,8 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
               // ServiciosModule crea todos los servicios externos: sin esta
               // variable el MID no arranca.
               ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test/',
+              WSO2_OAUTH_SERVICE: 'http://wso2.test/oauth2',
+              AUTENTICACION_MID_SERVICE: 'http://authmid.test/v1',
             }),
           ],
         }),
@@ -81,6 +96,39 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
 
   afterAll(() => {
     nock.enableNetConnect();
+  });
+
+  describe('rol del usuario según su token', () => {
+    const crudSinLlamar = () =>
+      nock(CRUD)
+        .get(/.*/)
+        .reply(200, { Data: contrato })
+        .post(/.*/)
+        .reply(201, { Data: { id: 1 } });
+
+    it('401: sin token no llama al CRUD', async () => {
+      const crud = crudSinLlamar();
+
+      await request(app.getHttpServer()).post(RUTA).send(cambio).expect(401);
+
+      expect(crud.isDone()).toBe(false);
+    });
+
+    it('403: el rol del cuerpo no está en el token y no llama al CRUD', async () => {
+      tokenConRoles(['ABOGADO_CONTRATACION_RECTOR']);
+      const crud = crudSinLlamar();
+
+      const res = await request(app.getHttpServer())
+        .post(RUTA)
+        .set('Authorization', TOKEN)
+        .send(cambio)
+        .expect(403);
+
+      expect(res.body.Message).toBe(
+        'El rol JEFE_CONTRATACION_RECTOR no está asignado a su usuario',
+      );
+      expect(crud.isDone()).toBe(false);
+    });
   });
 
   it('400: el cuerpo no puede traer numero_contrato y no llama al CRUD', async () => {
@@ -144,9 +192,11 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         contrato_general_id: { id: 42 },
       })
       .reply(201, { Status: '201', Data: { id: 3, actual: true } });
+    tokenConRoles([cambio.usuario_rol]);
 
     const res = await request(app.getHttpServer())
       .post(RUTA)
+      .set('Authorization', TOKEN)
       .send(cambio)
       .expect(201);
 
@@ -177,8 +227,13 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         Message: 'numero_contrato repetido',
       });
     const estado = nock(CRUD).post('/estados-contrato/').reply(201, {});
+    tokenConRoles([cambio.usuario_rol]);
 
-    await request(app.getHttpServer()).post(RUTA).send(cambio).expect(409);
+    await request(app.getHttpServer())
+      .post(RUTA)
+      .set('Authorization', TOKEN)
+      .send(cambio)
+      .expect(409);
 
     expect(estado.isDone()).toBe(false);
   });
@@ -201,9 +256,11 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         contrato_general_id: { id: 42 },
       })
       .reply(201, { Status: '201', Data: { id: 4, actual: true } });
+    tokenConRoles([enRevision.usuario_rol]);
 
     const res = await request(app.getHttpServer())
       .post(RUTA)
+      .set('Authorization', TOKEN)
       .send(enRevision)
       .expect(201);
 
@@ -245,9 +302,11 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         .query(consultaEstadoActual)
         .reply(200, estadoActual(actual));
       const escritura = sinEscribir();
+      tokenConRoles([cuerpo.usuario_rol]);
 
       const res = await request(app.getHttpServer())
         .post(RUTA)
+        .set('Authorization', TOKEN)
         .send(cuerpo)
         .expect(status);
 
@@ -274,9 +333,11 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         .query(consultaEstadoActual)
         .reply(500, errorCrud(500));
       const escritura = sinEscribir();
+      tokenConRoles([cambio.usuario_rol]);
 
       const res = await request(app.getHttpServer())
         .post(RUTA)
+        .set('Authorization', TOKEN)
         .send(cambio)
         .expect(500);
 
@@ -298,9 +359,11 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         .reply(200, estadoActual(EN_REVISION_JEFE))
         .post('/estados-contrato/')
         .reply(403, errorCrud(403));
+      tokenConRoles([aprobar.usuario_rol]);
 
       const res = await request(app.getHttpServer())
         .post(RUTA)
+        .set('Authorization', TOKEN)
         .send(aprobar)
         .expect(403);
 
@@ -318,8 +381,13 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         .query(true)
         .reply(200, estadoActual(APROBADO_JEFE));
       const escritura = sinEscribir();
+      tokenConRoles([cambio.usuario_rol]);
 
-      await request(app.getHttpServer()).post(RUTA).send(cambio).expect(422);
+      await request(app.getHttpServer())
+        .post(RUTA)
+        .set('Authorization', TOKEN)
+        .send(cambio)
+        .expect(422);
 
       expect(escritura.isDone()).toBe(false);
     });

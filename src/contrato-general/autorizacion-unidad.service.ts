@@ -66,6 +66,13 @@ export class AutorizacionUnidadService {
     };
   }
 
+  /** Roles del usuario según su token, sin exigir una unidad ejecutora. */
+  async obtenerRolesUsuario(authorization?: string): Promise<string[]> {
+    return this.obtenerRolesAutenticados(
+      this.validarHeaderBearer(authorization),
+    );
+  }
+
   async validarUnidadAutorizada(
     authorization: string | undefined,
     unidadEjecutoraId: number,
