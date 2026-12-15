@@ -74,7 +74,7 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
       },
     );
 
-    // Servicios sin versión (la base se usa tal cual) y Oikos con v2.
+    // Servicios sin versión (la base se usa tal cual), proveedores con v1 y Oikos con v2.
     it.each([
       [
         OrdenadorSupervisorMidService,
@@ -92,13 +92,13 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
         ProveedoresMidService,
         'PROVEEDORES_MID_SERVICE',
         'http://mid.test',
-        '/contratistas',
+        '/v1/contratistas',
       ],
       [
         ProveedoresMidService,
         'PROVEEDORES_MID_SERVICE',
-        'http://mid.test/',
-        '/contratistas',
+        'http://mid.test/v1/',
+        '/v1/contratistas',
       ],
       // Oikos usa v2: se agrega si la variable no la trae.
       [
