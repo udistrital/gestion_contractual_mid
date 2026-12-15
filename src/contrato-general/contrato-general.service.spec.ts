@@ -9,9 +9,25 @@ import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
 // conf.ts importa 'src/environments/environment' y jest no resuelve la ruta absoluta 'src/'
+// Los estados nuevos de IDEXUD aún no existen en Parámetros (id 0): se simulan sus ids.
 jest.mock(
   'src/environments/environment',
-  () => jest.requireActual('../environments/environment'),
+  () => {
+    const real = jest.requireActual('../environments/environment').environment;
+    return {
+      environment: {
+        ...real,
+        ESTADOS_INTERNOS: {
+          ...real.ESTADOS_INTERNOS,
+          EN_REVISION_PROYECTO: 99001,
+          APROBADO_PROYECTO: 99002,
+          EN_REVISION_ABOGADO: 99003,
+          AJUSTE_DOCUMENTOS: 99004,
+          EN_REVISION_FINANCIERA: 99005,
+        },
+      },
+    };
+  },
   { virtual: true },
 );
 
@@ -414,28 +430,37 @@ describe('ContratoGeneralService', () => {
   describe('registrarEstado', () => {
     const SUSCRITO = 6774;
     const POR_SUSCRIBIR = 6773;
-    const { BORRADOR, EN_REVISION_JEFE, APROBADO_JEFE, EN_REVISION_ORDENADOR } = {
+    const {
+      BORRADOR,
+      FIRMADO_CONTRATISTA,
+      EN_REVISION_PROYECTO,
+      APROBADO_PROYECTO,
+      EN_REVISION_ABOGADO,
+      AJUSTE_DOCUMENTOS,
+    } = {
       BORRADOR: 6799,
-      EN_REVISION_JEFE: 6800,
-      APROBADO_JEFE: 6809,
-      EN_REVISION_ORDENADOR: 6821,
+      FIRMADO_CONTRATISTA: 6804,
+      EN_REVISION_PROYECTO: 99001,
+      APROBADO_PROYECTO: 99002,
+      EN_REVISION_ABOGADO: 99003,
+      AJUSTE_DOCUMENTOS: 99004,
     };
-    // E6 de IDEXUD: el jefe envía al ordenador y el contrato pasa a SUSCRITO.
+    // El Responsable del proyecto envía al abogado(a) y el contrato pasa a SUSCRITO.
     const cambio = {
       estado_parametro_id: SUSCRITO,
-      estado_interno_parametro_id: EN_REVISION_ORDENADOR,
+      estado_interno_parametro_id: EN_REVISION_ABOGADO,
       usuario_id: 7,
-      usuario_rol: 'JEFE_CONTRATACION_IDEXUD',
+      usuario_rol: 'RESPONSABLE_PROYECTO_IDEXUD',
     };
     const contrato = (extra: Record<string, unknown> = {}) => ({
       data: {
         Data: { id: 42, unidad_ejecutora_id: 6819, vigencia_id: 9001, numero_contrato: null, ...extra },
       },
     });
-    // El MID lee el contrato y su estado interno actual (por defecto APROBADO_JEFE).
+    // El MID lee el contrato y su estado interno actual (por defecto FIRMADO_CONTRATISTA).
     const responder = (
       extra: Record<string, unknown> = {},
-      actual: number | null = APROBADO_JEFE,
+      actual: number | null = FIRMADO_CONTRATISTA,
     ) =>
       crudGetMock.mockImplementation(async (url: string) =>
         url === 'estados-contrato/'
@@ -469,13 +494,13 @@ describe('ContratoGeneralService', () => {
     });
 
     it('un estado que no es SUSCRITO solo se registra', async () => {
-      // E4 de IDEXUD: el jefe aprueba.
+      // E4 de IDEXUD: el Responsable del proyecto aprueba la minuta.
       const aprobar = {
         ...cambio,
         estado_parametro_id: POR_SUSCRIBIR,
-        estado_interno_parametro_id: APROBADO_JEFE,
+        estado_interno_parametro_id: APROBADO_PROYECTO,
       };
-      responder({}, EN_REVISION_JEFE);
+      responder({}, EN_REVISION_PROYECTO);
 
       const resultado = await service.registrarEstado(42, aprobar);
 
@@ -654,7 +679,7 @@ describe('ContratoGeneralService', () => {
       });
 
       it('409 si el estado actual no permite ese destino (el contrato cambió antes)', async () => {
-        responder({}, EN_REVISION_JEFE);
+        responder({}, BORRADOR);
         await rechazo(409, 'estado actual del contrato no permite');
       });
 
@@ -696,15 +721,21 @@ describe('ContratoGeneralService', () => {
         await rechazo(409, 'estado actual');
       });
 
-      it('acepta el paso automático encadenado por quien firma (E12 de IDEXUD)', async () => {
-        responder({ numero_contrato: 'ID-1' }, 6804);
+      it('IDEXUD: el ajuste de documentos vuelve a POR SUSCRIBIR y conserva el número (E10, E11)', async () => {
+        responder({ numero_contrato: 'ID-1' }, EN_REVISION_ABOGADO);
         await service.registrarEstado(42, {
-          estado_parametro_id: SUSCRITO,
-          estado_interno_parametro_id: 6801,
+          estado_parametro_id: POR_SUSCRIBIR,
+          estado_interno_parametro_id: AJUSTE_DOCUMENTOS,
           usuario_id: 7,
-          usuario_rol: 'PROVEEDOR',
+          usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD',
         });
-        expect(crudPostMock).toHaveBeenCalledTimes(1);
+
+        responder({ numero_contrato: 'ID-1' }, AJUSTE_DOCUMENTOS);
+        const resultado = await service.registrarEstado(42, cambio);
+
+        expect(resultado.numero_contrato).toBe('ID-1');
+        expect(crudPutMock).not.toHaveBeenCalled();
+        expect(crudPostMock).toHaveBeenCalledTimes(2);
       });
 
       it('la última firma de Rectoría no pasa sola a FIRMAS_COMPLETAS: la registra el abogado(a)', async () => {
