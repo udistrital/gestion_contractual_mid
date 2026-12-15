@@ -21,6 +21,12 @@ export const environment = {
     FIRMADO_CONTRATISTA: 6804,
     // TODO(#411): reemplazar por el id del parámetro cuando Parámetros lo cree (nombre propuesto)
     AJUSTE_CONTRATISTA: 0,
+    // IDEXUD (matriz E1–E18). TODO: reemplazar por el id de cada parámetro cuando Parámetros los cree
+    EN_REVISION_PROYECTO: 0,
+    APROBADO_PROYECTO: 0,
+    EN_REVISION_ABOGADO: 0,
+    AJUSTE_DOCUMENTOS: 0,
+    EN_REVISION_FINANCIERA: 0,
     FIRMAS_COMPLETAS: 6817,
     RECHAZADO: 6803,
     DECLINADO: 6807,
