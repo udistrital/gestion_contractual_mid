@@ -14,8 +14,8 @@ const {
 } = environment;
 
 describe('maquina-estados del MID (copia de la tabla del MF)', () => {
-  it('tiene el flujo de Rectoría (14 filas) e IDEXUD (16 filas) y ninguna otra unidad', () => {
-    expect(TRANSICIONES[UE.RECTORIA]).toHaveLength(14);
+  it('tiene el flujo de Rectoría (16 filas) e IDEXUD (16 filas) y ninguna otra unidad', () => {
+    expect(TRANSICIONES[UE.RECTORIA]).toHaveLength(16);
     expect(TRANSICIONES[UE.IDEXUD]).toHaveLength(16);
     expect(Object.keys(TRANSICIONES).map(Number).sort()).toEqual(
       [UE.RECTORIA, UE.IDEXUD].sort(),
@@ -25,11 +25,8 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
   it('acepta cada fila activa de la tabla desde su origen, con su rol', () => {
     [UE.RECTORIA, UE.IDEXUD].forEach((unidad) =>
       TRANSICIONES[unidad]
-        .filter(
-          (t) =>
-            t.destino !== EI.AJUSTE_CONTRATISTA &&
-            !t.origen.includes(EI.AJUSTE_CONTRATISTA),
-        )
+        // Las filas que pasan por un estado aún sin id en Parámetros (0) están inactivas.
+        .filter((t) => t.destino !== 0 && !t.origen.includes(0))
         .forEach((t) =>
           t.origen.forEach((origen) =>
             (t.roles.length ? t.roles : ['CUALQUIERA']).forEach((rol) =>
@@ -127,4 +124,105 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
       ).toEqual({ permitido: false, motivo: 'estado' });
     },
   );
+
+  // Solo aplica mientras Parámetros no cree SIN_APROBACION_JEFE (id 0).
+  (EI.SIN_APROBACION_JEFE === 0 ? it : it.skip)(
+    'no acepta continuar sin aprobación del jefe mientras SIN_APROBACION_JEFE esté en 0 (#437)',
+    () => {
+      expect(
+        validarCambioEstado(
+          UE.RECTORIA,
+          EI.EN_REVISION_JEFE,
+          0,
+          EG.POR_SUSCRIBIR,
+          ROLES.JEFE_RECTORIA,
+        ),
+      ).toEqual({ permitido: false, motivo: 'estado' });
+    },
+  );
+});
+
+describe('sin aprobación del jefe en Rectoría, C15/C16 (#437), con el id de Parámetros', () => {
+  const ID_SIN_APROBACION = 99998;
+  let validar: typeof validarCambioEstado;
+  let estadosInternos: Record<string, number>;
+  let idOriginal: number;
+
+  beforeAll(() => {
+    // La tabla se carga de nuevo en una copia aislada de los módulos, ya con el id asignado.
+    // El environment, por el jest.mock de arriba, es el mismo objeto que usa el resto del
+    // archivo: el id se restaura en afterAll para que no se filtre a otras pruebas.
+    jest.isolateModules(() => {
+      estadosInternos = require('src/environments/environment').environment
+        .ESTADOS_INTERNOS;
+      idOriginal = estadosInternos.SIN_APROBACION_JEFE;
+      estadosInternos.SIN_APROBACION_JEFE = ID_SIN_APROBACION;
+      validar = require('./maquina-estados').validarCambioEstado;
+    });
+  });
+
+  afterAll(() => {
+    estadosInternos.SIN_APROBACION_JEFE = idOriginal;
+  });
+
+  it('C15: el jefe de Rectoría pasa de EN_REVISION_JEFE a SIN_APROBACION_JEFE, sin APROBADO_JEFE', () => {
+    const resultado = validar(
+      UE.RECTORIA,
+      EI.EN_REVISION_JEFE,
+      ID_SIN_APROBACION,
+      EG.POR_SUSCRIBIR,
+      ROLES.JEFE_RECTORIA,
+    );
+    expect(resultado).toMatchObject({
+      permitido: true,
+      transicion: { evento: 'continuar-sin-aprobacion' },
+    });
+  });
+
+  it('C16: desde SIN_APROBACION_JEFE continúa a EN_FIRMA_ORDENADOR (SUSCRITO)', () => {
+    expect(
+      validar(
+        UE.RECTORIA,
+        ID_SIN_APROBACION,
+        EI.EN_FIRMA_ORDENADOR,
+        EG.SUSCRITO,
+        ROLES.JEFE_RECTORIA,
+      ),
+    ).toMatchObject({ permitido: true });
+  });
+
+  it('rol: el abogado(a) de Rectoría y el jefe de IDEXUD no pueden registrarlo', () => {
+    [ROLES.ABOGADO_RECTORIA, ROLES.JEFE_IDEXUD].forEach((rol) =>
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.EN_REVISION_JEFE,
+          ID_SIN_APROBACION,
+          EG.POR_SUSCRIBIR,
+          rol,
+        ),
+      ).toEqual({ permitido: false, motivo: 'rol' }),
+    );
+  });
+
+  it('estado: no se permite desde otro estado ni en IDEXUD', () => {
+    expect(
+      validar(
+        UE.RECTORIA,
+        EI.BORRADOR,
+        ID_SIN_APROBACION,
+        EG.POR_SUSCRIBIR,
+        ROLES.JEFE_RECTORIA,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+    expect(
+      validar(
+        UE.IDEXUD,
+        EI.EN_REVISION_JEFE,
+        ID_SIN_APROBACION,
+        EG.POR_SUSCRIBIR,
+        ROLES.JEFE_IDEXUD,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+  });
 });

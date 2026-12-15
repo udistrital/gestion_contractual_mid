@@ -42,6 +42,8 @@ export const EVENTOS = {
   ENVIAR_A_CONTRATISTA: 'enviar-a-contratista',
   /** «Sí» del abogado (a) a «¿Requiere alguna modificación?» sobre el contrato firmado. */
   SOLICITAR_AJUSTE: 'solicitar-ajuste',
+  /** El jefe no da su visto bueno, pero el contrato continúa (Rectoría, #437). */
+  CONTINUAR_SIN_APROBACION: 'continuar-sin-aprobacion',
   /** Paso sin actividad ni actor en el diagrama. */
   AUTOMATICO: 'automatico',
 } as const;
@@ -114,6 +116,25 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
     destino: EI.EN_FIRMA_ORDENADOR,
     estadoGeneral: EG.SUSCRITO,
     pendiente: ['P9'],
+  },
+  {
+    // C15 (#437): el jefe no da su visto bueno, pero el contrato continúa.
+    // No es una aprobación: no pasa por APROBADO_JEFE.
+    origen: [EI.EN_REVISION_JEFE],
+    evento: EVENTOS.CONTINUAR_SIN_APROBACION,
+    actividad: 'Continuar sin aprobación del Jefe Oficina',
+    roles: [ROLES.JEFE_RECTORIA],
+    destino: EI.SIN_APROBACION_JEFE,
+    estadoGeneral: EG.POR_SUSCRIBIR,
+  },
+  {
+    // C16 (#437): se encadena a C15 en el mismo clic, igual que C6 tras la aprobación.
+    origen: [EI.SIN_APROBACION_JEFE],
+    evento: EVENTOS.ENVIAR_A_ORDENADOR,
+    actividad: 'Enviar Contrato a Ordenador del Gasto',
+    roles: [ROLES.JEFE_RECTORIA],
+    destino: EI.EN_FIRMA_ORDENADOR,
+    estadoGeneral: EG.SUSCRITO,
   },
   {
     origen: [EI.EN_FIRMA_ORDENADOR],
