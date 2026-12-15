@@ -57,6 +57,7 @@ const CAMPOS_LISTADO = [
   'VigenciaId',
   'UnidadEjecutoraId',
   'TipoContratoId',
+  'TipoMonedaId',
   'ValorPesos',
   'ValorContratoMe',
   'ProveedorNumeroDocumento',
@@ -169,9 +170,15 @@ export class ContratoGeneralService {
             const newKey = key.replace('_id', '');
 
             if (parametrosMap && parametrosMap.has(contratoRaw[key])) {
-              contratoTransformado[ids ? newKey : key] = parametrosMap.get(
-                contratoRaw[key],
-              )?.Nombre;
+              const parametro = parametrosMap.get(contratoRaw[key]);
+              contratoTransformado[ids ? newKey : key] = parametro?.Nombre;
+              if (
+                key === 'tipo_moneda_id' &&
+                parametro?.CodigoAbreviacion?.trim()
+              ) {
+                contratoTransformado.tipo_moneda_codigo =
+                  parametro.CodigoAbreviacion.trim().toUpperCase();
+              }
             }
           }
         });
@@ -250,10 +257,16 @@ export class ContratoGeneralService {
           if (contratoRaw[key] != null) {
             const parametrosMap = cacheParametros.get(tipoParametroId);
             if (parametrosMap && parametrosMap.has(contratoRaw[key])) {
+              const parametro = parametrosMap.get(contratoRaw[key]);
               contratoTransformado[key] = contratoRaw[key];
-              contratoTransformado[key.replace('_id', '')] = parametrosMap.get(
-                contratoRaw[key],
-              )?.Nombre;
+              contratoTransformado[key.replace('_id', '')] = parametro?.Nombre;
+              if (
+                key === 'tipo_moneda_id' &&
+                parametro?.CodigoAbreviacion?.trim()
+              ) {
+                contratoTransformado.tipo_moneda_codigo =
+                  parametro.CodigoAbreviacion.trim().toUpperCase();
+              }
             }
           }
         });
@@ -620,6 +633,9 @@ export class ContratoGeneralService {
     if (contrato.consecutivo_elaboracion !== undefined) {
       resultado.consecutivo_elaboracion = contrato.consecutivo_elaboracion;
     }
+    if (contrato.tipo_moneda_id !== undefined) {
+      resultado.tipo_moneda_id = contrato.tipo_moneda_id;
+    }
     if (contrato.valor_pesos !== undefined) {
       resultado.valor_pesos = contrato.valor_pesos;
     }
@@ -638,13 +654,10 @@ export class ContratoGeneralService {
       };
     }
 
-    const estadoAprobado = listaEstados.find(
-      (estado) =>
-        Number(estado?.estado_interno_parametro_id) ===
-        ESTADO_INTERNO_APROBADO_JEFE,
+    const estadoAprobado = this.seleccionarAprobacionMasReciente(listaEstados);
+    const fechaAprobado = this.extraerFechaSoloDia(
+      estadoAprobado?.fecha_evento ?? estadoAprobado?.fecha_creacion,
     );
-    const fechaAprobado =
-      estadoAprobado?.fecha_evento ?? estadoAprobado?.fecha_creacion;
     if (fechaAprobado) {
       resultado.fecha_aprobado = fechaAprobado;
     }
@@ -661,6 +674,43 @@ export class ContratoGeneralService {
     }
 
     return resultado;
+  }
+
+  private seleccionarAprobacionMasReciente(listaEstados: any[]): any | undefined {
+    const aprobaciones = listaEstados.filter(
+      (estado) =>
+        Number(estado?.estado_interno_parametro_id) ===
+        ESTADO_INTERNO_APROBADO_JEFE,
+    );
+    if (aprobaciones.length === 0) {
+      return undefined;
+    }
+
+    const marcaTiempo = (estado: any): number => {
+      const ms = Date.parse(estado?.fecha_creacion ?? estado?.fecha_evento ?? '');
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+
+    return aprobaciones.reduce((reciente, candidato) => {
+      const tCandidato = marcaTiempo(candidato);
+      const tReciente = marcaTiempo(reciente);
+      if (tCandidato !== tReciente) {
+        return tCandidato > tReciente ? candidato : reciente;
+      }
+      return Number(candidato?.id ?? 0) >= Number(reciente?.id ?? 0)
+        ? candidato
+        : reciente;
+    });
+  }
+
+  // Devuelve YYYY-MM-DD para evitar que fechas medianoche UTC se corran un día en UTC-5.
+  private extraerFechaSoloDia(valor: unknown): string | null {
+    const texto = valor != null ? String(valor).trim() : '';
+    if (!texto) {
+      return null;
+    }
+    const coincidencia = texto.match(/^(\d{4}-\d{2}-\d{2})/);
+    return coincidencia ? coincidencia[1] : texto;
   }
 
   // Año de cada vigencia por el Id de su parámetro, tomado del caché de
