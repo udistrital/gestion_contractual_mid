@@ -32,6 +32,13 @@ function crearParametrosIndexados(): Map<number, Map<number, ParametroBase>> {
   return new Map([
     [112, crearMapa([[6540, 'Prestación de servicios']])],
     [120, crearMapa([[5, 'Persona natural']])],
+    [
+      122,
+      new Map([
+        [6634, { Id: 6634, Nombre: 'Peso Colombiano', Descripcion: '', CodigoAbreviacion: 'COP' }],
+        [6635, { Id: 6635, Nombre: 'Dólar Estadounidense', Descripcion: '', CodigoAbreviacion: 'USD' }],
+      ]),
+    ],
     [123, crearMapa([[301, 'Funcionamiento']])],
     [125, crearMapa([[300, 'Propios']])],
     [127, crearMapa([[302, 'Transferencia']])],
@@ -792,7 +799,7 @@ describe('ContratoGeneralService', () => {
         query: 'activo:true',
         // Nombres de Go: el CRUD en Beego busca cada campo así.
         fields:
-          'Id,NumeroContrato,ConsecutivoElaboracion,VigenciaId,UnidadEjecutoraId,TipoContratoId,ValorPesos,ValorContratoMe,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,FechaCreacion,FechaModificacion',
+          'Id,NumeroContrato,ConsecutivoElaboracion,VigenciaId,UnidadEjecutoraId,TipoContratoId,TipoMonedaId,ValorPesos,ValorContratoMe,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,FechaCreacion,FechaModificacion',
         include: 'estados',
         limit: 10,
         offset: 0,
@@ -938,7 +945,7 @@ describe('ContratoGeneralService', () => {
         },
       });
     });
-    it('getAll incluye número/consecutivo, unidad ejecutora, valor y fecha de aprobación cuando existen (#426)', async () => {
+    it('getAll incluye número/consecutivo, unidad ejecutora, valor, moneda y la aprobación más reciente en YYYY-MM-DD (#426)', async () => {
       responder([
         {
           Id: 205,
@@ -947,8 +954,9 @@ describe('ContratoGeneralService', () => {
           VigenciaId: 9001,
           UnidadEjecutoraId: 6818,
           TipoContratoId: 6540,
-          ValorPesos: 18500000,
-          ValorContratoMe: null,
+          TipoMonedaId: 6635,
+          ValorPesos: null,
+          ValorContratoMe: 12500,
           ProveedorNumeroDocumento: '123',
           TipoPersonaId: 10,
           ClaseProveedorId: 5,
@@ -960,11 +968,21 @@ describe('ContratoGeneralService', () => {
               contrato_general_id: { id: 205 },
               estado_parametro_id: 1,
               estado_interno_parametro_id: 6809,
-              fecha_creacion: '2026-02-05T14:30:00Z',
+              fecha_evento: '2026-02-05T00:00:00Z',
+              fecha_creacion: '2026-02-05T01:36:00Z',
               actual: false,
             },
             {
               id: 11,
+              contrato_general_id: { id: 205 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 6809,
+              fecha_evento: '2026-02-10T00:00:00Z',
+              fecha_creacion: '2026-02-10T17:20:00Z',
+              actual: false,
+            },
+            {
+              id: 12,
               contrato_general_id: { id: 205 },
               estado_parametro_id: 1,
               estado_interno_parametro_id: 6801,
@@ -983,9 +1001,11 @@ describe('ContratoGeneralService', () => {
         vigencia: '2026',
         unidad_ejecutora_id: 6818,
         tipo_contrato_id: 'Prestación de servicios',
-        valor_pesos: 18500000,
+        tipo_moneda_id: 'Dólar Estadounidense',
+        tipo_moneda_codigo: 'USD',
+        valor_contrato_me: 12500,
         fecha_creacion: '2026-02-01T10:00:00Z',
-        fecha_aprobado: '2026-02-05T14:30:00Z',
+        fecha_aprobado: '2026-02-10',
       });
     });
 
