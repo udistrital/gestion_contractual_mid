@@ -73,6 +73,32 @@ paths:
     post:
       operationId: ContratoGeneralController_crearContrato
       parameters: []
+      requestBody:
+        required: true
+        description: >-
+          Datos básicos del contrato. Solo unidad_ejecutora_id y vigencia_id son
+          obligatorios para guardar; el formulario del MF exige también la
+          clasificación y el plazo. No se debe enviar id: lo asigna el CRUD.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/CrearContratoBody'
+              example:
+                unidad_ejecutora_id: 6818
+                vigencia_id: 7087
+                consecutivo_elaboracion: PRUEBA-430
+                tipo_compromiso_id: 6535
+                tipo_contrato_id: 6546
+                perfil_contratista_id: 6689
+                fecha_suscripcion_estudio: '2026-12-01T00:00:00Z'
+                aplica_poliza: true
+                modalidad_seleccion_id: 6585
+                tipologia_especifica_id: 6572
+                regimen_contratacion_id: 6593
+                procedimiento_id: 6599
+                plazo_ejecucion: 6
+                unidad_ejecucion_id: 180
       responses:
         '201':
           description: Contrato creado en el CRUD
@@ -142,6 +168,25 @@ paths:
           description: ID del contrato general
           schema:
             type: number
+      requestBody:
+        required: true
+        description: >-
+          Actualización parcial: se envían solo los campos que cambian, como
+          hace cada paso del registro en el MF. Los que no vienen conservan su
+          valor y los que van en null se borran.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ActualizarContratoBody'
+              example:
+                objeto: >-
+                  PRUEBA: prestar servicios profesionales de apoyo a la gestión
+                  (dato ficticio)
+                justificacion: 'PRUEBA: justificación ficticia para verificar el servicio'
+                actividades: >-
+                  PRUEBA: 1. Elaborar un informe mensual de actividades (dato
+                  ficticio)
       responses:
         '200':
           description: Contrato actualizado en el CRUD
@@ -867,6 +912,237 @@ tags:
 servers: []
 components:
   schemas:
+    CrearContratoBody:
+      type: object
+      properties:
+        tipo_compromiso_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tipo de compromiso
+        tipo_contrato_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tipo de contrato
+        perfil_contratista_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro perfil del contratista. null si no aplica
+        fecha_suscripcion_estudio:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Día de suscripción de los estudios, con la hora en cero
+            (AAAA-MM-DDT00:00:00Z)
+        aplica_poliza:
+          type: boolean
+          nullable: true
+          description: Indica si el contrato requiere póliza
+        vigencia_convenio:
+          oneOf: &ref_5
+            - type: integer
+            - type: string
+          nullable: true
+          description: >-
+            Vigencia del convenio: id elegido o texto vacío. El MF lo envía,
+            pero el CRUD no lo guarda en contrato_general
+        convenio:
+          oneOf: &ref_6
+            - type: integer
+            - type: string
+          nullable: true
+          description: >-
+            Convenio: id elegido o texto vacío. El MF lo envía, pero el CRUD no
+            lo guarda en contrato_general
+        nombre_convenio:
+          type: string
+          nullable: true
+          description: >-
+            Nombre del convenio. El MF lo envía, pero el CRUD no lo guarda en
+            contrato_general
+        modalidad_seleccion_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro modalidad de selección
+        tipologia_especifica_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tipología específica
+        regimen_contratacion_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro régimen de contratación
+        procedimiento_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro procedimiento
+        plazo_ejecucion:
+          type: integer
+          nullable: true
+          description: Plazo de ejecución, en la unidad de unidad_ejecucion_id
+        unidad_ejecucion_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro unidad de ejecución del plazo (días, meses, años)
+        unidad_ejecutora_id:
+          type: integer
+          minimum: 1
+          description: Id del parámetro unidad ejecutora
+        vigencia_id:
+          type: integer
+          minimum: 1
+          description: Id del parámetro vigencia
+        consecutivo_elaboracion:
+          type: string
+          maxLength: 50
+          nullable: true
+          description: >-
+            Consecutivo que entrega POST /contratos-generales/consecutivo. Es
+            único por unidad ejecutora y vigencia
+      required:
+        - unidad_ejecutora_id
+        - vigencia_id
+    ActualizarContratoBody:
+      type: object
+      properties:
+        tipo_compromiso_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tipo de compromiso
+        tipo_contrato_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tipo de contrato
+        perfil_contratista_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro perfil del contratista. null si no aplica
+        fecha_suscripcion_estudio:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Día de suscripción de los estudios, con la hora en cero
+            (AAAA-MM-DDT00:00:00Z)
+        aplica_poliza:
+          type: boolean
+          nullable: true
+          description: Indica si el contrato requiere póliza
+        vigencia_convenio:
+          oneOf: *ref_5
+          nullable: true
+          description: >-
+            Vigencia del convenio: id elegido o texto vacío. El MF lo envía,
+            pero el CRUD no lo guarda en contrato_general
+        convenio:
+          oneOf: *ref_6
+          nullable: true
+          description: >-
+            Convenio: id elegido o texto vacío. El MF lo envía, pero el CRUD no
+            lo guarda en contrato_general
+        nombre_convenio:
+          type: string
+          nullable: true
+          description: >-
+            Nombre del convenio. El MF lo envía, pero el CRUD no lo guarda en
+            contrato_general
+        modalidad_seleccion_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro modalidad de selección
+        tipologia_especifica_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tipología específica
+        regimen_contratacion_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro régimen de contratación
+        procedimiento_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro procedimiento
+        plazo_ejecucion:
+          type: integer
+          nullable: true
+          description: Plazo de ejecución, en la unidad de unidad_ejecucion_id
+        unidad_ejecucion_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro unidad de ejecución del plazo (días, meses, años)
+        unidad_ejecutora_id:
+          type: integer
+          minimum: 1
+          description: Id del parámetro unidad ejecutora
+        tipo_gasto_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tipo de gasto
+        origen_presupuesto_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro origen del presupuesto
+        tema_gasto_inversion_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tema de gasto o inversión
+        medio_pago_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro medio de pago
+        tipo_moneda_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tipo de moneda
+        valor_pesos:
+          type: number
+          nullable: true
+          description: Valor del contrato en pesos
+        origen_recursos_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro origen de los recursos
+        clausula_registro_presupuestal:
+          type: boolean
+          nullable: true
+          description: Indica si el contrato lleva cláusula de registro presupuestal
+        modo_pago:
+          type: string
+          nullable: true
+          description: Forma de pago (HTML)
+        dependencia_solicitante_id:
+          type: integer
+          nullable: true
+          description: Id de la dependencia solicitante
+        tipo_control_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro tipo y alcance del control (supervisión)
+        proveedor_numero_documento:
+          type: string
+          maxLength: 20
+          nullable: true
+          description: Número de documento del contratista
+        tipo_persona_id:
+          type: integer
+          nullable: true
+          description: Id del tipo de persona del contratista
+        clase_proveedor_id:
+          type: integer
+          nullable: true
+          description: Id del parámetro clase de contratista
+        objeto:
+          type: string
+          nullable: true
+          description: Objeto del contrato
+        justificacion:
+          type: string
+          nullable: true
+          description: Justificación del contrato
+        actividades:
+          type: string
+          nullable: true
+          description: Actividades u obligaciones específicas
     RegistrarEstadoContratoDto:
       type: object
       properties:
