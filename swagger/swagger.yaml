@@ -72,12 +72,7 @@ paths:
   /contratos-generales:
     post:
       operationId: ContratoGeneralController_crearContrato
-      parameters:
-        - name: authorization
-          required: true
-          in: header
-          schema:
-            type: string
+      parameters: []
       responses:
         '201':
           description: Contrato creado en el CRUD
@@ -147,11 +142,6 @@ paths:
           description: ID del contrato general
           schema:
             type: number
-        - name: authorization
-          required: true
-          in: header
-          schema:
-            type: string
       responses:
         '200':
           description: Contrato actualizado en el CRUD
