@@ -19,10 +19,24 @@ import type { Request } from 'express';
 import { ContratoGeneralService } from './contrato-general.service';
 import { AutorizacionUnidadService } from './autorizacion-unidad.service';
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
-import { ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiBody,
+  ApiExtraModels,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import { StandardResponse } from '../interfaces/responses.interface';
 import { ParametrosConsultarContratoDto } from './dto/params.dto';
 import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
+import {
+  ActualizarContratoBody,
+  CrearContratoBody,
+  EJEMPLO_ACTUALIZAR_CONTRATO,
+  EJEMPLO_CREAR_CONTRATO,
+} from './dto/contrato-general-body.dto';
 import { describirCabeceras } from '../utils/cabeceras-log.utils';
 import { CONTRATO_ID_MAXIMO, ContratoIdPipe } from '../utils/contrato-id.pipe';
 
@@ -40,6 +54,16 @@ export class ContratoGeneralController {
   @ApiOperation({
     summary:
       'Crea un contrato general validando que la unidad ejecutora esté autorizada para el rol del usuario',
+  })
+  @ApiExtraModels(CrearContratoBody)
+  @ApiBody({
+    required: true,
+    description:
+      'Datos básicos del contrato. Solo unidad_ejecutora_id y vigencia_id son obligatorios para guardar; el formulario del MF exige también la clasificación y el plazo. No se debe enviar id: lo asigna el CRUD.',
+    schema: {
+      allOf: [{ $ref: getSchemaPath(CrearContratoBody) }],
+      example: EJEMPLO_CREAR_CONTRATO,
+    },
   })
   @ApiResponse({ status: 201, description: 'Contrato creado en el CRUD' })
   @ApiResponse({ status: 400, description: 'Cuerpo o unidad_ejecutora_id inválido' })
@@ -115,6 +139,16 @@ export class ContratoGeneralController {
       'Actualiza un contrato general validando que la unidad actual y la solicitada estén autorizadas para el usuario',
   })
   @ApiParam({ name: 'id', type: 'number', description: 'ID del contrato general' })
+  @ApiExtraModels(ActualizarContratoBody)
+  @ApiBody({
+    required: true,
+    description:
+      'Actualización parcial: se envían solo los campos que cambian, como hace cada paso del registro en el MF. Los que no vienen conservan su valor y los que van en null se borran.',
+    schema: {
+      allOf: [{ $ref: getSchemaPath(ActualizarContratoBody) }],
+      example: EJEMPLO_ACTUALIZAR_CONTRATO,
+    },
+  })
   @ApiResponse({ status: 200, description: 'Contrato actualizado en el CRUD' })
   @ApiResponse({ status: 400, description: 'ID o cuerpo inválido' })
   @ApiResponse({ status: 401, description: 'Token ausente o inválido' })
