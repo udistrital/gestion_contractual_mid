@@ -111,16 +111,7 @@
     "/contratos-generales": {
       "post": {
         "operationId": "ContratoGeneralController_crearContrato",
-        "parameters": [
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "201": {
             "description": "Contrato creado en el CRUD"
@@ -220,14 +211,6 @@
             "description": "ID del contrato general",
             "schema": {
               "type": "number"
-            }
-          },
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
             }
           }
         ],
