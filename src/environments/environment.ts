@@ -12,7 +12,7 @@ export const environment = {
     APROBADO_JEFE: 6809,
     // Rectoría: el jefe no da su visto bueno y el contrato continúa (#437). No es una aprobación.
     // TODO(#437): reemplazar por el id del parámetro cuando Parámetros lo cree (nombre propuesto)
-    SIN_APROBACION_JEFE: 0,
+    ENVIADO_SIN_APROBACION: 0,
     // Rectoría: ordenador y contratista firman en paralelo; cada uno toma el contrato para firma.
     // TODO(#437): reemplazar por el id del parámetro cuando Parámetros lo cree (nombre propuesto)
     EN_REVISION_CONTRAPARTES: 0,

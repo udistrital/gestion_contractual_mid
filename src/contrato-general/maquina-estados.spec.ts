@@ -136,9 +136,9 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
     },
   );
 
-  // Solo aplica mientras Parámetros no cree SIN_APROBACION_JEFE (id 0).
-  (EI.SIN_APROBACION_JEFE === 0 ? it : it.skip)(
-    'no acepta continuar sin aprobación del jefe mientras SIN_APROBACION_JEFE esté en 0',
+  // Solo aplica mientras Parámetros no cree ENVIADO_SIN_APROBACION (id 0).
+  (EI.ENVIADO_SIN_APROBACION === 0 ? it : it.skip)(
+    'no acepta continuar sin aprobación del jefe mientras ENVIADO_SIN_APROBACION esté en 0',
     () => {
       expect(
         validarCambioEstado(
@@ -157,7 +157,7 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
   (EI.EN_REVISION_CONTRAPARTES === 0 ? it : it.skip)(
     'no acepta el envío a firma de las partes mientras EN_REVISION_CONTRAPARTES esté en 0',
     () => {
-      [EI.APROBADO_JEFE, EI.SIN_APROBACION_JEFE].forEach((origen) =>
+      [EI.APROBADO_JEFE, EI.ENVIADO_SIN_APROBACION].forEach((origen) =>
         expect(
           validarCambioEstado(
             UE.RECTORIA,
@@ -191,10 +191,10 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
     jest.isolateModules(() => {
       estadosInternos = require('src/environments/environment').environment
         .ESTADOS_INTERNOS;
-      idOriginal = estadosInternos.SIN_APROBACION_JEFE;
+      idOriginal = estadosInternos.ENVIADO_SIN_APROBACION;
       idContrapartesOriginal = estadosInternos.EN_REVISION_CONTRAPARTES;
       idMinutaOriginal = estadosInternos.MINUTA_APROBADA;
-      estadosInternos.SIN_APROBACION_JEFE = ID_SIN_APROBACION;
+      estadosInternos.ENVIADO_SIN_APROBACION = ID_SIN_APROBACION;
       estadosInternos.EN_REVISION_CONTRAPARTES = ID_CONTRAPARTES;
       estadosInternos.MINUTA_APROBADA = ID_MINUTA_APROBADA;
       const maquina = require('./maquina-estados');
@@ -205,12 +205,12 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
   });
 
   afterAll(() => {
-    estadosInternos.SIN_APROBACION_JEFE = idOriginal;
+    estadosInternos.ENVIADO_SIN_APROBACION = idOriginal;
     estadosInternos.EN_REVISION_CONTRAPARTES = idContrapartesOriginal;
     estadosInternos.MINUTA_APROBADA = idMinutaOriginal;
   });
 
-  it('C6: el jefe de Rectoría pasa de EN_REVISION_JEFE a SIN_APROBACION_JEFE, sin APROBADO_JEFE', () => {
+  it('C6: el jefe de Rectoría pasa de EN_REVISION_JEFE a ENVIADO_SIN_APROBACION, sin APROBADO_JEFE', () => {
     const resultado = validar(
       UE.RECTORIA,
       EI.EN_REVISION_JEFE,
@@ -224,7 +224,7 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
     });
   });
 
-  it('C8: desde SIN_APROBACION_JEFE continúa a EN_REVISION_CONTRAPARTES (SUSCRITO)', () => {
+  it('C8: desde ENVIADO_SIN_APROBACION continúa a EN_REVISION_CONTRAPARTES (SUSCRITO)', () => {
     expect(
       validar(
         UE.RECTORIA,

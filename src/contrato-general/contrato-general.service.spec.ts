@@ -20,7 +20,7 @@ jest.mock(
         ...environment,
         ESTADOS_INTERNOS: {
           ...environment.ESTADOS_INTERNOS,
-          SIN_APROBACION_JEFE: 99998,
+          ENVIADO_SIN_APROBACION: 99998,
           EN_REVISION_CONTRAPARTES: 99997,
           MINUTA_APROBADA: 99996,
         },

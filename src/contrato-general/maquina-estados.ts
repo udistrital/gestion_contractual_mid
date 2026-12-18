@@ -134,12 +134,12 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
     evento: EVENTOS.CONTINUAR_SIN_APROBACION,
     actividad: 'Continuar sin aprobación del Jefe Oficina',
     roles: [ROLES.JEFE_RECTORIA],
-    destino: EI.SIN_APROBACION_JEFE,
+    destino: EI.ENVIADO_SIN_APROBACION,
     estadoGeneral: EG.POR_SUSCRIBIR,
   },
   {
     // C8: se encadena a C6 en el mismo clic, igual que C7 tras la aprobación.
-    origen: [EI.SIN_APROBACION_JEFE],
+    origen: [EI.ENVIADO_SIN_APROBACION],
     evento: EVENTOS.ENVIAR_A_ORDENADOR,
     actividad: 'Enviar Contrato a firma de Ordenador del Gasto y Contratista',
     roles: [ROLES.JEFE_RECTORIA],
