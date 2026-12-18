@@ -1,5 +1,10 @@
 import { environment } from 'src/environments/environment';
-import { ROLES, TRANSICIONES, validarCambioEstado } from './maquina-estados';
+import {
+  firmasDeLaRonda,
+  ROLES,
+  TRANSICIONES,
+  validarCambioEstado,
+} from './maquina-estados';
 
 jest.mock(
   'src/environments/environment',
@@ -14,8 +19,8 @@ const {
 } = environment;
 
 describe('maquina-estados del MID (copia de la tabla del MF)', () => {
-  it('tiene el flujo de Rectoría (16 filas) e IDEXUD (16 filas) y ninguna otra unidad', () => {
-    expect(TRANSICIONES[UE.RECTORIA]).toHaveLength(16);
+  it('tiene el flujo de Rectoría (17 filas) e IDEXUD (16 filas) y ninguna otra unidad', () => {
+    expect(TRANSICIONES[UE.RECTORIA]).toHaveLength(17);
     expect(TRANSICIONES[UE.IDEXUD]).toHaveLength(16);
     expect(Object.keys(TRANSICIONES).map(Number).sort()).toEqual(
       [UE.RECTORIA, UE.IDEXUD].sort(),
@@ -127,7 +132,7 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
 
   // Solo aplica mientras Parámetros no cree SIN_APROBACION_JEFE (id 0).
   (EI.SIN_APROBACION_JEFE === 0 ? it : it.skip)(
-    'no acepta continuar sin aprobación del jefe mientras SIN_APROBACION_JEFE esté en 0 (#437)',
+    'no acepta continuar sin aprobación del jefe mientras SIN_APROBACION_JEFE esté en 0',
     () => {
       expect(
         validarCambioEstado(
@@ -140,13 +145,36 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
       ).toEqual({ permitido: false, motivo: 'estado' });
     },
   );
+
+  // Solo aplica mientras Parámetros no cree EN_REVISION_CONTRAPARTES (id 0): el envío a firma
+  // de las partes queda inactivo, con y sin aprobación del jefe.
+  (EI.EN_REVISION_CONTRAPARTES === 0 ? it : it.skip)(
+    'no acepta el envío a firma de las partes mientras EN_REVISION_CONTRAPARTES esté en 0',
+    () => {
+      [EI.APROBADO_JEFE, EI.SIN_APROBACION_JEFE].forEach((origen) =>
+        expect(
+          validarCambioEstado(
+            UE.RECTORIA,
+            origen,
+            0,
+            EG.SUSCRITO,
+            ROLES.JEFE_RECTORIA,
+          ),
+        ).toEqual({ permitido: false, motivo: 'estado' }),
+      );
+    },
+  );
 });
 
-describe('sin aprobación del jefe en Rectoría, C15/C16 (#437), con el id de Parámetros', () => {
+describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar para firma', () => {
   const ID_SIN_APROBACION = 99998;
+  const ID_CONTRAPARTES = 99997;
+  const ID_MINUTA_APROBADA = 99996;
   let validar: typeof validarCambioEstado;
   let estadosInternos: Record<string, number>;
   let idOriginal: number;
+  let idContrapartesOriginal: number;
+  let idMinutaOriginal: number;
 
   beforeAll(() => {
     // La tabla se carga de nuevo en una copia aislada de los módulos, ya con el id asignado.
@@ -156,16 +184,22 @@ describe('sin aprobación del jefe en Rectoría, C15/C16 (#437), con el id de Pa
       estadosInternos = require('src/environments/environment').environment
         .ESTADOS_INTERNOS;
       idOriginal = estadosInternos.SIN_APROBACION_JEFE;
+      idContrapartesOriginal = estadosInternos.EN_REVISION_CONTRAPARTES;
+      idMinutaOriginal = estadosInternos.MINUTA_APROBADA;
       estadosInternos.SIN_APROBACION_JEFE = ID_SIN_APROBACION;
+      estadosInternos.EN_REVISION_CONTRAPARTES = ID_CONTRAPARTES;
+      estadosInternos.MINUTA_APROBADA = ID_MINUTA_APROBADA;
       validar = require('./maquina-estados').validarCambioEstado;
     });
   });
 
   afterAll(() => {
     estadosInternos.SIN_APROBACION_JEFE = idOriginal;
+    estadosInternos.EN_REVISION_CONTRAPARTES = idContrapartesOriginal;
+    estadosInternos.MINUTA_APROBADA = idMinutaOriginal;
   });
 
-  it('C15: el jefe de Rectoría pasa de EN_REVISION_JEFE a SIN_APROBACION_JEFE, sin APROBADO_JEFE', () => {
+  it('C6: el jefe de Rectoría pasa de EN_REVISION_JEFE a SIN_APROBACION_JEFE, sin APROBADO_JEFE', () => {
     const resultado = validar(
       UE.RECTORIA,
       EI.EN_REVISION_JEFE,
@@ -179,16 +213,245 @@ describe('sin aprobación del jefe en Rectoría, C15/C16 (#437), con el id de Pa
     });
   });
 
-  it('C16: desde SIN_APROBACION_JEFE continúa a EN_FIRMA_ORDENADOR (SUSCRITO)', () => {
+  it('C8: desde SIN_APROBACION_JEFE continúa a EN_REVISION_CONTRAPARTES (SUSCRITO)', () => {
     expect(
       validar(
         UE.RECTORIA,
         ID_SIN_APROBACION,
-        EI.EN_FIRMA_ORDENADOR,
+        ID_CONTRAPARTES,
         EG.SUSCRITO,
         ROLES.JEFE_RECTORIA,
       ),
     ).toMatchObject({ permitido: true });
+  });
+
+  it('el jefe aprueba y envía a firma de las partes: APROBADO_JEFE a EN_REVISION_CONTRAPARTES (SUSCRITO)', () => {
+    expect(
+      validar(
+        UE.RECTORIA,
+        EI.APROBADO_JEFE,
+        ID_CONTRAPARTES,
+        EG.SUSCRITO,
+        ROLES.JEFE_RECTORIA,
+      ),
+    ).toMatchObject({ permitido: true, transicion: { evento: 'enviar-a-ordenador' } });
+    // Ya no va directo a la firma del ordenador.
+    expect(
+      validar(
+        UE.RECTORIA,
+        EI.APROBADO_JEFE,
+        EI.EN_FIRMA_ORDENADOR,
+        EG.SUSCRITO,
+        ROLES.JEFE_RECTORIA,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+  });
+
+  it('tomar para firma: el ordenador pasa a EN_FIRMA_ORDENADOR y el contratista a EN_FIRMA_CONTRATISTA', () => {
+    expect(
+      validar(
+        UE.RECTORIA,
+        ID_CONTRAPARTES,
+        EI.EN_FIRMA_ORDENADOR,
+        EG.SUSCRITO,
+        ROLES.ORDENADOR,
+      ),
+    ).toMatchObject({ permitido: true, transicion: { evento: 'tomar-para-firma' } });
+    expect(
+      validar(
+        UE.RECTORIA,
+        ID_CONTRAPARTES,
+        EI.EN_FIRMA_CONTRATISTA,
+        EG.SUSCRITO,
+        ROLES.PROVEEDOR,
+      ),
+    ).toMatchObject({ permitido: true, transicion: { evento: 'tomar-para-firma' } });
+  });
+
+  it('tomar para firma: cada parte solo toma su firma y ningún otro rol puede tomarlo', () => {
+    expect(
+      validar(
+        UE.RECTORIA,
+        ID_CONTRAPARTES,
+        EI.EN_FIRMA_CONTRATISTA,
+        EG.SUSCRITO,
+        ROLES.ORDENADOR,
+      ),
+    ).toEqual({ permitido: false, motivo: 'rol' });
+    [ROLES.PROVEEDOR, ROLES.JEFE_RECTORIA, ROLES.ABOGADO_RECTORIA].forEach((rol) =>
+      expect(
+        validar(
+          UE.RECTORIA,
+          ID_CONTRAPARTES,
+          EI.EN_FIRMA_ORDENADOR,
+          EG.SUSCRITO,
+          rol,
+        ),
+      ).toEqual({ permitido: false, motivo: 'rol' }),
+    );
+  });
+
+  it('tomar para firma: cuando una parte ya lo tomó, la otra no puede tomarlo', () => {
+    expect(
+      validar(
+        UE.RECTORIA,
+        EI.EN_FIRMA_ORDENADOR,
+        EI.EN_FIRMA_CONTRATISTA,
+        EG.SUSCRITO,
+        ROLES.PROVEEDOR,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+    expect(
+      validar(
+        UE.RECTORIA,
+        EI.EN_FIRMA_CONTRATISTA,
+        EI.EN_FIRMA_ORDENADOR,
+        EG.SUSCRITO,
+        ROLES.ORDENADOR,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+  });
+
+  describe('tras la primera firma (C15, C16) y al completar las dos (C17)', () => {
+    // Historial de cada camino, del más antiguo al actual.
+    const ordenadorPrimero = () => [
+      ID_CONTRAPARTES,
+      EI.EN_FIRMA_ORDENADOR,
+      EI.FIRMADO_ORDENADOR,
+    ];
+    const contratistaPrimero = () => [
+      ID_CONTRAPARTES,
+      EI.EN_FIRMA_CONTRATISTA,
+      EI.FIRMADO_CONTRATISTA,
+    ];
+
+    it('C15: firmó el ordenador; solo el contratista lo toma para su firma', () => {
+      const tomar = (rol: string) =>
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_ORDENADOR,
+          EI.EN_FIRMA_CONTRATISTA,
+          EG.SUSCRITO,
+          rol,
+          ordenadorPrimero(),
+        );
+      expect(tomar(ROLES.PROVEEDOR)).toEqual({
+        permitido: true,
+        transicion: expect.objectContaining({ evento: 'tomar-para-firma' }),
+      });
+      // El ordenador ya no envía al contratista: esa fila salió de la tabla.
+      expect(tomar(ROLES.ORDENADOR)).toEqual({ permitido: false, motivo: 'rol' });
+    });
+
+    it('C16: firmó el contratista; solo el ordenador lo toma para su firma', () => {
+      const tomar = (rol: string) =>
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_CONTRATISTA,
+          EI.EN_FIRMA_ORDENADOR,
+          EG.SUSCRITO,
+          rol,
+          contratistaPrimero(),
+        );
+      expect(tomar(ROLES.ORDENADOR)).toEqual({
+        permitido: true,
+        transicion: expect.objectContaining({ evento: 'tomar-para-firma' }),
+      });
+      expect(tomar(ROLES.PROVEEDOR)).toEqual({ permitido: false, motivo: 'rol' });
+    });
+
+    it('el abogado(a) ya no cierra el contrato tras la firma del contratista', () => {
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_CONTRATISTA,
+          EI.FIRMAS_COMPLETAS,
+          EG.SUSCRITO,
+          ROLES.ABOGADO_RECTORIA,
+          contratistaPrimero(),
+        ),
+      ).toEqual({ permitido: false, motivo: 'estado' });
+    });
+
+    it('C17: con las dos firmas de la ronda pasa a MINUTA_APROBADA, sin actor', () => {
+      const ambas = [
+        ...ordenadorPrimero(),
+        EI.EN_FIRMA_CONTRATISTA,
+        EI.FIRMADO_CONTRATISTA,
+      ];
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_CONTRATISTA,
+          ID_MINUTA_APROBADA,
+          EG.SUSCRITO,
+          ROLES.PROVEEDOR,
+          ambas,
+        ),
+      ).toEqual({
+        permitido: true,
+        transicion: expect.objectContaining({ evento: 'automatico', roles: [] }),
+      });
+      // Con las dos firmas, ninguna parte vuelve a tomarlo.
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_CONTRATISTA,
+          EI.EN_FIRMA_ORDENADOR,
+          EG.SUSCRITO,
+          ROLES.ORDENADOR,
+          ambas,
+        ),
+      ).toEqual({ permitido: false, motivo: 'estado' });
+    });
+
+    it('C17 no se registra mientras falte una firma', () => {
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_ORDENADOR,
+          ID_MINUTA_APROBADA,
+          EG.SUSCRITO,
+          ROLES.ORDENADOR,
+          ordenadorPrimero(),
+        ),
+      ).toEqual({ permitido: false, motivo: 'estado' });
+      // Sin historial solo cuenta el estado actual: falta la otra firma.
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_ORDENADOR,
+          ID_MINUTA_APROBADA,
+          EG.SUSCRITO,
+          ROLES.ORDENADOR,
+        ),
+      ).toEqual({ permitido: false, motivo: 'estado' });
+    });
+
+    it('las firmas de una ronda anterior (antes de un rechazo) no cuentan', () => {
+      const historial = [
+        ...ordenadorPrimero(),
+        EI.EN_FIRMA_CONTRATISTA,
+        EI.RECHAZADO,
+        EI.EN_REVISION_JEFE,
+        EI.APROBADO_JEFE,
+        ...contratistaPrimero(),
+      ];
+      expect(firmasDeLaRonda(historial)).toEqual({
+        ordenador: false,
+        contratista: true,
+      });
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_CONTRATISTA,
+          EI.EN_FIRMA_ORDENADOR,
+          EG.SUSCRITO,
+          ROLES.ORDENADOR,
+          historial,
+        ),
+      ).toEqual(expect.objectContaining({ permitido: true }));
+    });
   });
 
   it('rol: el abogado(a) de Rectoría y el jefe de IDEXUD no pueden registrarlo', () => {

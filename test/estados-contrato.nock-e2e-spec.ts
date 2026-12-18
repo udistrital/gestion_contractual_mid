@@ -6,6 +6,23 @@ import request from 'supertest';
 import nock from 'nock';
 import { ContratoGeneralModule } from './../src/contrato-general/contrato-general.module';
 
+// EN_REVISION_CONTRAPARTES está en 0 hasta que Parámetros cree el estado; con un id
+// simulado, la máquina de estados tiene la transición C7 que usan estas pruebas. jest.mock se
+// ejecuta antes que el resto del archivo: el id va escrito dentro de la fábrica.
+jest.mock('src/environments/environment', () => {
+  const { environment } = jest.requireActual('src/environments/environment');
+  return {
+    environment: {
+      ...environment,
+      ESTADOS_INTERNOS: {
+        ...environment.ESTADOS_INTERNOS,
+        EN_REVISION_CONTRAPARTES: 99997,
+      },
+    },
+  };
+});
+const EN_REVISION_CONTRAPARTES = 99997;
+
 // e2e sin red real: POST /contratos-generales/estados?contrato_id= con el CRUD simulado con nock.
 // Verifica el orden (número antes del estado), el reintento ante un 409 de la única y la
 // validación de contrato_id (udistrital/argo_documentacion#414) y la validación de la
@@ -28,11 +45,10 @@ const SUSCRITO = 6774;
 const POR_SUSCRIBIR = 6773;
 const EN_REVISION_JEFE = 6800;
 const APROBADO_JEFE = 6809;
-const EN_FIRMA_ORDENADOR = 6801;
-// C6 de Rectoría: el jefe envía al ordenador y el contrato pasa a SUSCRITO.
+// C7 de Rectoría: el jefe aprueba y envía a firma; el contrato pasa a SUSCRITO.
 const cambio = {
   estado_parametro_id: SUSCRITO,
-  estado_interno_parametro_id: EN_FIRMA_ORDENADOR,
+  estado_interno_parametro_id: EN_REVISION_CONTRAPARTES,
   usuario_id: 7,
   usuario_rol: 'JEFE_CONTRATACION_RECTOR',
 };

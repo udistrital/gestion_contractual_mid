@@ -707,24 +707,47 @@ describe('ContratoGeneralService', () => {
         expect(crudPostMock).toHaveBeenCalledTimes(1);
       });
 
-      it('la última firma de Rectoría no pasa sola a FIRMAS_COMPLETAS: la registra el abogado(a)', async () => {
-        const firmasCompletas = {
+      it('Rectoría tras una firma: lee el historial y solo la parte que no ha firmado lo toma (C15, C16)', async () => {
+        // Estados internos del contrato, del más antiguo al actual.
+        const historial = (...ids: number[]) =>
+          crudGetMock.mockImplementation(async (url: string, opciones: any) =>
+            url !== 'estados-contrato/'
+              ? contrato({ unidad_ejecutora_id: 6818, numero_contrato: 'R-1' })
+              : opciones.params.query.includes('actual:true')
+                ? { data: { Data: [{ estado_interno_parametro_id: ids[ids.length - 1], actual: true }] } }
+                : { data: { Data: ids.map((id) => ({ estado_interno_parametro_id: id })) } },
+          );
+        const ordenadorToma = {
           estado_parametro_id: SUSCRITO,
-          estado_interno_parametro_id: 6817,
+          estado_interno_parametro_id: 6801,
           usuario_id: 7,
-          usuario_rol: 'PROVEEDOR',
+          usuario_rol: 'ORDENADOR_DEL_GASTO',
         };
-        responder({ unidad_ejecutora_id: 6818, numero_contrato: 'R-1' }, 6802);
-        await rechazo(409, 'estado actual', firmasCompletas);
 
-        responder({ unidad_ejecutora_id: 6818, numero_contrato: 'R-1' }, 6804);
-        await rechazo(403, 'PROVEEDOR', firmasCompletas);
-
-        await service.registrarEstado(42, {
-          ...firmasCompletas,
+        // El abogado(a) ya no registra FIRMAS_COMPLETAS tras la firma del contratista.
+        historial(6802, 6804);
+        await rechazo(409, 'estado actual', {
+          ...ordenadorToma,
+          estado_interno_parametro_id: 6817,
           usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
         });
+
+        // Firmó el contratista y el ordenador no: el ordenador lo toma (C16).
+        await service.registrarEstado(42, ordenadorToma);
+        expect(crudGetMock).toHaveBeenCalledWith('estados-contrato/', {
+          params: {
+            query: 'contrato_general_id.id:42,activo:true',
+            sortby: 'fecha_creacion,id',
+            order: 'asc',
+            limit: 0,
+          },
+        });
         expect(crudPostMock).toHaveBeenCalledTimes(1);
+
+        // El ordenador ya firmó en la ronda: no puede tomarlo de nuevo.
+        crudPostMock.mockClear();
+        historial(6801, 6808, 6802, 6804);
+        await rechazo(409, 'estado actual', ordenadorToma);
       });
     });
   });

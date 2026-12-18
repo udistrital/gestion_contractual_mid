@@ -6,11 +6,12 @@ import { environment } from 'src/environments/environment';
  * COPIA de la tabla de gestion_contractual_mf/src/app/utils/maquina-estados.ts:
  * cualquier cambio en las filas se hace en los dos proyectos.
  * El MF la usa para mostrar acciones y decidir el estado destino; el MID, para
- * rechazar al registrar un estado que la tabla no permite (#428).
+ * rechazar al registrar un estado que la tabla no permite.
  *
  * Cada fila reproduce una fila de las matrices validadas de la documentación
- * (Rectoría, IDEXUD). La máquina termina en FIRMAS_COMPLETAS, que se registra cuando
- * el abogado (a) revisa el contrato firmado por las partes y no requiere modificación.
+ * (Rectoría, IDEXUD). En Rectoría la máquina termina en MINUTA_APROBADA, que se registra
+ * sin actor cuando firman las dos partes (C17); en IDEXUD, en FIRMAS_COMPLETAS, cuando el
+ * abogado (a) revisa el contrato firmado por las partes y no requiere modificación.
  * El tramo posterior (registro de la póliza y acta de aprobación) no se incluye.
  * Una transición que no figura en la tabla no está permitida.
  */
@@ -42,8 +43,10 @@ export const EVENTOS = {
   ENVIAR_A_CONTRATISTA: 'enviar-a-contratista',
   /** «Sí» del abogado (a) a «¿Requiere alguna modificación?» sobre el contrato firmado. */
   SOLICITAR_AJUSTE: 'solicitar-ajuste',
-  /** El jefe no da su visto bueno, pero el contrato continúa (Rectoría, #437). */
+  /** El jefe no da su visto bueno, pero el contrato continúa (Rectoría). */
   CONTINUAR_SIN_APROBACION: 'continuar-sin-aprobacion',
+  /** Rectoría: la parte que toma el contrato para firmarlo lo bloquea para la otra (C9, C10, C15, C16). */
+  TOMAR_PARA_FIRMA: 'tomar-para-firma',
   /** Paso sin actividad ni actor en el diagrama. */
   AUTOMATICO: 'automatico',
 } as const;
@@ -63,6 +66,11 @@ export interface TransicionEstado {
   estadoGeneral: number;
   /** Decisiones pendientes de la documentación que afectan a esta fila. */
   pendiente?: string[];
+  /**
+   * Condición sobre las firmas de la ronda (ver `firmasDeLaRonda`): `pendiente` si la otra
+   * parte aún no firma (C15, C16) y `completas` si ya firmaron las dos (C17).
+   */
+  firmas?: 'pendiente' | 'completas';
 }
 
 const BORRADOR_O_RECHAZADO = [EI.BORRADOR, EI.RECHAZADO];
@@ -109,16 +117,17 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
     estadoGeneral: EG.POR_SUSCRIBIR,
   },
   {
+    // C7: el contrato queda disponible para la firma de las dos partes.
     origen: [EI.APROBADO_JEFE],
     evento: EVENTOS.ENVIAR_A_ORDENADOR,
-    actividad: 'Enviar Contrato a Ordenador del Gasto',
+    actividad: 'Enviar Contrato a firma de Ordenador del Gasto y Contratista',
     roles: [ROLES.JEFE_RECTORIA],
-    destino: EI.EN_FIRMA_ORDENADOR,
+    destino: EI.EN_REVISION_CONTRAPARTES,
     estadoGeneral: EG.SUSCRITO,
     pendiente: ['P9'],
   },
   {
-    // C15 (#437): el jefe no da su visto bueno, pero el contrato continúa.
+    // C6: el jefe no da su visto bueno, pero el contrato continúa.
     // No es una aprobación: no pasa por APROBADO_JEFE.
     origen: [EI.EN_REVISION_JEFE],
     evento: EVENTOS.CONTINUAR_SIN_APROBACION,
@@ -128,12 +137,30 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
     estadoGeneral: EG.POR_SUSCRIBIR,
   },
   {
-    // C16 (#437): se encadena a C15 en el mismo clic, igual que C6 tras la aprobación.
+    // C8: se encadena a C6 en el mismo clic, igual que C7 tras la aprobación.
     origen: [EI.SIN_APROBACION_JEFE],
     evento: EVENTOS.ENVIAR_A_ORDENADOR,
-    actividad: 'Enviar Contrato a Ordenador del Gasto',
+    actividad: 'Enviar Contrato a firma de Ordenador del Gasto y Contratista',
     roles: [ROLES.JEFE_RECTORIA],
+    destino: EI.EN_REVISION_CONTRAPARTES,
+    estadoGeneral: EG.SUSCRITO,
+  },
+  {
+    // C9: el ordenador toma el contrato antes que el contratista.
+    origen: [EI.EN_REVISION_CONTRAPARTES],
+    evento: EVENTOS.TOMAR_PARA_FIRMA,
+    actividad: 'Tomar el contrato para firma',
+    roles: [ROLES.ORDENADOR],
     destino: EI.EN_FIRMA_ORDENADOR,
+    estadoGeneral: EG.SUSCRITO,
+  },
+  {
+    // C10: el contratista toma el contrato antes que el ordenador.
+    origen: [EI.EN_REVISION_CONTRAPARTES],
+    evento: EVENTOS.TOMAR_PARA_FIRMA,
+    actividad: 'Tomar el contrato para firma',
+    roles: [ROLES.PROVEEDOR],
+    destino: EI.EN_FIRMA_CONTRATISTA,
     estadoGeneral: EG.SUSCRITO,
   },
   {
@@ -153,14 +180,6 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
     estadoGeneral: EG.POR_SUSCRIBIR,
   },
   {
-    origen: [EI.FIRMADO_ORDENADOR],
-    evento: EVENTOS.ENVIAR_A_CONTRATISTA,
-    actividad: 'Enviar a Contratista',
-    roles: [ROLES.ORDENADOR],
-    destino: EI.EN_FIRMA_CONTRATISTA,
-    estadoGeneral: EG.SUSCRITO,
-  },
-  {
     origen: [EI.EN_FIRMA_CONTRATISTA],
     evento: EVENTOS.FIRMAR,
     actividad: 'Revisar Contrato · Firmar Contrato y adjuntar póliza',
@@ -177,31 +196,35 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
     estadoGeneral: EG.POR_SUSCRIBIR,
   },
   {
-    origen: [EI.FIRMADO_CONTRATISTA],
-    evento: EVENTOS.SOLICITAR_AJUSTE,
-    actividad: 'Revisar Contrato Firmado por las partes y póliza',
-    roles: [ROLES.ABOGADO_RECTORIA],
-    destino: EI.AJUSTE_CONTRATISTA,
-    estadoGeneral: EG.SUSCRITO,
-    pendiente: ['P12'],
-  },
-  {
-    origen: [EI.FIRMADO_CONTRATISTA],
-    evento: EVENTOS.APROBAR,
-    actividad: 'Revisar Contrato Firmado por las partes y póliza',
-    roles: [ROLES.ABOGADO_RECTORIA],
-    destino: EI.FIRMAS_COMPLETAS,
-    estadoGeneral: EG.SUSCRITO,
-  },
-  {
-    // Actor por definir en la matriz: se restringe al abogado (a) que solicitó el ajuste.
-    origen: [EI.AJUSTE_CONTRATISTA],
-    evento: EVENTOS.ENVIAR_A_CONTRATISTA,
-    actividad: 'Sin actividad definida en el diagrama',
-    roles: [ROLES.ABOGADO_RECTORIA],
+    // C15: firmó primero el ordenador; el contratista toma el contrato para su firma.
+    origen: [EI.FIRMADO_ORDENADOR],
+    evento: EVENTOS.TOMAR_PARA_FIRMA,
+    actividad: 'Tomar el contrato para firma (falta la firma del contratista)',
+    roles: [ROLES.PROVEEDOR],
     destino: EI.EN_FIRMA_CONTRATISTA,
     estadoGeneral: EG.SUSCRITO,
-    pendiente: ['P12'],
+    firmas: 'pendiente',
+  },
+  {
+    // C16: firmó primero el contratista; el ordenador toma el contrato para su firma.
+    origen: [EI.FIRMADO_CONTRATISTA],
+    evento: EVENTOS.TOMAR_PARA_FIRMA,
+    actividad: 'Tomar el contrato para firma (falta la firma del ordenador)',
+    roles: [ROLES.ORDENADOR],
+    destino: EI.EN_FIRMA_ORDENADOR,
+    estadoGeneral: EG.SUSCRITO,
+    firmas: 'pendiente',
+  },
+  {
+    // C17: sin actor; se encadena a la segunda firma (C11 o C13) en el mismo clic.
+    origen: [EI.FIRMADO_ORDENADOR, EI.FIRMADO_CONTRATISTA],
+    evento: EVENTOS.AUTOMATICO,
+    actividad: 'Ambas firmas completas',
+    roles: [],
+    destino: EI.MINUTA_APROBADA,
+    estadoGeneral: EG.SUSCRITO,
+    pendiente: ['P1'],
+    firmas: 'completas',
   },
 ];
 
@@ -356,6 +379,43 @@ function filaActiva(t: TransicionEstado): boolean {
   return t.destino !== SIN_ID && !t.origen.includes(SIN_ID);
 }
 
+/**
+ * Firmas de la ronda actual según el historial de estados internos del contrato (del más
+ * antiguo al más reciente, con el actual al final): cuentan desde la última entrada a
+ * EN_REVISION_CONTRAPARTES (C15–C17). Sin esa entrada, cuenta todo el historial.
+ */
+export function firmasDeLaRonda(historial: number[]): {
+  ordenador: boolean;
+  contratista: boolean;
+} {
+  const ronda = historial.slice(
+    historial.lastIndexOf(EI.EN_REVISION_CONTRAPARTES) + 1,
+  );
+  return {
+    ordenador: ronda.includes(EI.FIRMADO_ORDENADOR),
+    contratista: ronda.includes(EI.FIRMADO_CONTRATISTA),
+  };
+}
+
+function cumpleFirmas(t: TransicionEstado, historial: number[]): boolean {
+  if (!t.firmas) return true;
+  const { ordenador, contratista } = firmasDeLaRonda(historial);
+  return (t.firmas === 'completas') === (ordenador && contratista);
+}
+
+/**
+ * Indica si validar un cambio desde `actual` requiere el historial de estados: alguna
+ * fila activa desde ese estado depende de las firmas de la ronda.
+ */
+export function requiereHistorial(
+  unidadEjecutora: number,
+  actual: number | null,
+): boolean {
+  return (TRANSICIONES[unidadEjecutora] ?? []).some(
+    (t) => filaActiva(t) && t.firmas && t.origen.includes(actual),
+  );
+}
+
 /** Resultado de validar un cambio de estado contra la tabla. */
 export type ValidacionCambioEstado =
   | { permitido: true; transicion: TransicionEstado }
@@ -370,6 +430,10 @@ export type ValidacionCambioEstado =
  *   (transición no permitida, o el contrato cambió de estado antes de esta solicitud).
  * - `rol`: la transición existe, pero el rol no está autorizado para registrarla.
  *   Las filas sin actor (paso automático) aceptan el rol de quien encadena el paso.
+ *
+ * `historial` son los estados internos del contrato, del más antiguo al actual; decide
+ * las filas que dependen de las firmas de la ronda (C15–C17). Sin él se toma solo el
+ * estado actual.
  */
 export function validarCambioEstado(
   unidadEjecutora: number,
@@ -377,16 +441,19 @@ export function validarCambioEstado(
   destino: number,
   estadoGeneral: number,
   rol: string,
+  historial?: number[],
 ): ValidacionCambioEstado {
   const filas = TRANSICIONES[unidadEjecutora] ?? [];
   if (filas.length === 0) return { permitido: false, motivo: 'unidad' };
 
+  const estados = historial ?? (actual === null ? [] : [actual]);
   const candidatas = filas.filter(
     (t) =>
       filaActiva(t) &&
       t.origen.includes(actual) &&
       t.destino === destino &&
-      t.estadoGeneral === estadoGeneral,
+      t.estadoGeneral === estadoGeneral &&
+      cumpleFirmas(t, estados),
   );
   if (candidatas.length === 0) return { permitido: false, motivo: 'estado' };
 

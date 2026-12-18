@@ -28,7 +28,7 @@ import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 import { aQueryCrud } from '../utils/query-crud.utils';
 import { environment } from 'src/environments/environment';
 import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
-import { validarCambioEstado } from './maquina-estados';
+import { requiereHistorial, validarCambioEstado } from './maquina-estados';
 
 // Tipo de parámetro de las vigencias: el Nombre de cada parámetro es el año.
 const TIPO_PARAMETRO_VIGENCIA = 121;
@@ -863,12 +863,18 @@ export class ContratoGeneralService {
   ): Promise<void> {
     const unidad = Number(contrato.unidad_ejecutora_id);
     const actual = await this.leerEstadoInternoActual(contrato.id);
+    // Desde FIRMADO_ORDENADOR o FIRMADO_CONTRATISTA (Rectoría) la transición depende de
+    // quién firmó en la ronda (C15–C17): solo entonces se lee el historial.
+    const historial = requiereHistorial(unidad, actual)
+      ? await this.leerHistorialEstadosInternos(contrato.id)
+      : undefined;
     const validacion = validarCambioEstado(
       unidad,
       actual,
       cambio.estado_interno_parametro_id,
       cambio.estado_parametro_id,
       cambio.usuario_rol,
+      historial,
     );
     // Sin strictNullChecks, `in` es lo que estrecha la unión.
     if (!('motivo' in validacion)) return;
@@ -914,6 +920,24 @@ export class ContratoGeneralService {
     const estados: any[] = Array.isArray(data?.Data) ? data.Data : [];
     const actual = estados.find((e) => e?.estado_interno_parametro_id);
     return actual ? Number(actual.estado_interno_parametro_id) : null;
+  }
+
+  /** Estados internos del contrato, del más antiguo al más reciente. */
+  private async leerHistorialEstadosInternos(id: number): Promise<number[]> {
+    const data = await this.escribirCrud(() =>
+      this.gestionContractualCrud.get(`${RECURSOS_CRUD.estadoContrato}/`, {
+        params: {
+          query: `contrato_general_id.id:${id},activo:true`,
+          sortby: 'fecha_creacion,id',
+          order: 'asc',
+          limit: 0,
+        },
+      }),
+    );
+    const estados: any[] = Array.isArray(data?.Data) ? data.Data : [];
+    return estados
+      .map((e) => Number(e?.estado_interno_parametro_id))
+      .filter((id) => Number.isInteger(id) && id > 0);
   }
 
   private async leerContratoCrud(id: number): Promise<any> {
