@@ -8,10 +8,25 @@ import { ParametroBase } from '../interfaces/responses.interface';
 import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
-// conf.ts importa 'src/environments/environment' y jest no resuelve la ruta absoluta 'src/'
+// conf.ts importa 'src/environments/environment' y jest no resuelve la ruta absoluta 'src/'.
+// Los estados que Parámetros aún no crea están en 0; con ids simulados la máquina de estados
+// tiene las filas de Rectoría que los usan, entre ellas el cierre automático (C17).
 jest.mock(
   'src/environments/environment',
-  () => jest.requireActual('../environments/environment'),
+  () => {
+    const { environment } = jest.requireActual('../environments/environment');
+    return {
+      environment: {
+        ...environment,
+        ESTADOS_INTERNOS: {
+          ...environment.ESTADOS_INTERNOS,
+          SIN_APROBACION_JEFE: 99998,
+          EN_REVISION_CONTRAPARTES: 99997,
+          MINUTA_APROBADA: 99996,
+        },
+      },
+    };
+  },
   { virtual: true },
 );
 
@@ -748,6 +763,148 @@ describe('ContratoGeneralService', () => {
         crudPostMock.mockClear();
         historial(6801, 6808, 6802, 6804);
         await rechazo(409, 'estado actual', ordenadorToma);
+      });
+    });
+
+    describe('cierre automático de Rectoría tras la segunda firma (C17)', () => {
+      const RECTORIA = 6818;
+      const CONTRAPARTES = 99997;
+      const MINUTA_APROBADA = 99996;
+      const EN_FIRMA_ORDENADOR = 6801;
+      const FIRMADO_ORDENADOR = 6808;
+      const EN_FIRMA_CONTRATISTA = 6802;
+      const FIRMADO_CONTRATISTA = 6804;
+      const firmaDelContratista = {
+        estado_parametro_id: SUSCRITO,
+        estado_interno_parametro_id: FIRMADO_CONTRATISTA,
+        usuario_id: 7,
+        usuario_rol: 'PROVEEDOR',
+      };
+      // Estados internos del contrato en el CRUD, del más antiguo al actual: cada POST
+      // agrega el suyo. `fallas` hace fallar los primeros intentos de escribir el cierre con
+      // el error `status` del CRUD; con `seGuarda`, el intento fallido sí queda registrado
+      // (se pierde la respuesta).
+      let estados: number[];
+      const crud = (ids: number[], fallas = 0, seGuarda = false, status = 500) => {
+        estados = [...ids];
+        crudGetMock.mockImplementation(async (url: string, opciones: any) =>
+          url !== 'estados-contrato/'
+            ? contrato({ unidad_ejecutora_id: RECTORIA, numero_contrato: 'R-1' })
+            : opciones.params.query.includes('actual:true')
+              ? { data: { Data: [{ estado_interno_parametro_id: estados[estados.length - 1], actual: true }] } }
+              : { data: { Data: estados.map((id) => ({ estado_interno_parametro_id: id })) } },
+        );
+        crudPostMock.mockImplementation(async (_url: string, cuerpo: any) => {
+          const esCierre = cuerpo.estado_interno_parametro_id === MINUTA_APROBADA;
+          if (esCierre && fallas > 0) {
+            fallas--;
+            if (seGuarda) estados.push(cuerpo.estado_interno_parametro_id);
+            throw errorCrud(status);
+          }
+          estados.push(cuerpo.estado_interno_parametro_id);
+          return { data: { Data: { id: estados.length } } };
+        });
+      };
+      const escritos = () =>
+        crudPostMock.mock.calls.map(([, cuerpo]) => cuerpo.estado_interno_parametro_id);
+      const ordenadorYaFirmo = [CONTRAPARTES, EN_FIRMA_ORDENADOR, FIRMADO_ORDENADOR, EN_FIRMA_CONTRATISTA];
+
+      it('la segunda firma registra también MINUTA_APROBADA, a nombre de quien firmó', async () => {
+        crud(ordenadorYaFirmo);
+
+        const resultado = await service.registrarEstado(42, firmaDelContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA]);
+        expect(crudPostMock).toHaveBeenLastCalledWith('estados-contrato/', {
+          estado_parametro_id: SUSCRITO,
+          estado_interno_parametro_id: MINUTA_APROBADA,
+          usuario_id: 7,
+          usuario_rol: 'PROVEEDOR',
+          contrato_general_id: { id: 42 },
+        });
+        expect(resultado).toEqual({
+          estado: { id: 5 },
+          numero_contrato: 'R-1',
+          cierre: { estado_interno_parametro_id: MINUTA_APROBADA, estado_parametro_id: SUSCRITO },
+        });
+      });
+
+      it('la primera firma no cierra: lee el historial y responde sin cierre', async () => {
+        crud([CONTRAPARTES, EN_FIRMA_CONTRATISTA]);
+
+        const resultado = await service.registrarEstado(42, firmaDelContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA]);
+        expect(resultado).not.toHaveProperty('cierre');
+      });
+
+      it('fuera de las firmas de Rectoría no lee el historial', async () => {
+        crud([CONTRAPARTES]);
+
+        await service.registrarEstado(42, {
+          ...firmaDelContratista,
+          estado_interno_parametro_id: EN_FIRMA_CONTRATISTA,
+        });
+
+        expect(escritos()).toEqual([EN_FIRMA_CONTRATISTA]);
+        expect(crudGetMock).not.toHaveBeenCalledWith(
+          'estados-contrato/',
+          expect.objectContaining({ params: expect.objectContaining({ order: 'asc' }) }),
+        );
+      });
+
+      it('si el cierre falla una vez, lo reintenta', async () => {
+        crud(ordenadorYaFirmo, 1);
+
+        const resultado = await service.registrarEstado(42, firmaDelContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA, MINUTA_APROBADA]);
+        expect(estados.slice(-2)).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA]);
+        expect(resultado).toHaveProperty('cierre');
+      });
+
+      it('si el primer intento sí quedó registrado (se perdió la respuesta), no lo registra dos veces', async () => {
+        crud(ordenadorYaFirmo, 1, true);
+
+        const resultado = await service.registrarEstado(42, firmaDelContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA]);
+        expect(estados.filter((id) => id === MINUTA_APROBADA)).toHaveLength(1);
+        expect(resultado).toHaveProperty('cierre');
+      });
+
+      it('si el cierre falla dos veces propaga el error del CRUD sin cambiarlo; la firma ya quedó registrada', async () => {
+        crud(ordenadorYaFirmo, 2);
+
+        const error = await service.registrarEstado(42, firmaDelContratista).catch((e) => e);
+
+        // Status y cuerpo del customerror del CRUD, como en el resto de escrituras.
+        expect(error).toBeInstanceOf(HttpException);
+        expect(error.getStatus()).toBe(500);
+        expect(error.getResponse()).toEqual({ Status: '500', Message: 'error' });
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA, MINUTA_APROBADA]);
+        expect(estados[estados.length - 1]).toBe(FIRMADO_CONTRATISTA);
+      });
+
+      it('un rechazo 4xx del CRUD al cierre no se reintenta y se propaga sin cambiarlo', async () => {
+        crud(ordenadorYaFirmo, 1, false, 400);
+
+        const error = await service.registrarEstado(42, firmaDelContratista).catch((e) => e);
+
+        expect(error.getStatus()).toBe(400);
+        expect(error.getResponse()).toEqual({ Status: '400', Message: 'error' });
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA]);
+      });
+
+      it('ningún cliente puede registrar MINUTA_APROBADA (403)', async () => {
+        crud([...ordenadorYaFirmo, FIRMADO_CONTRATISTA]);
+
+        const error = await service
+          .registrarEstado(42, { ...firmaDelContratista, estado_interno_parametro_id: MINUTA_APROBADA })
+          .catch((e) => e);
+
+        expect(error.getStatus()).toBe(403);
+        expect(crudPostMock).not.toHaveBeenCalled();
       });
     });
   });

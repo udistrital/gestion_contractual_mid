@@ -1,6 +1,8 @@
 import { environment } from 'src/environments/environment';
 import {
   firmasDeLaRonda,
+  puedeCerrarseTrasFirma,
+  registraElServidor,
   ROLES,
   TRANSICIONES,
   validarCambioEstado,
@@ -30,8 +32,12 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
   it('acepta cada fila activa de la tabla desde su origen, con su rol', () => {
     [UE.RECTORIA, UE.IDEXUD].forEach((unidad) =>
       TRANSICIONES[unidad]
-        // Las filas que pasan por un estado aún sin id en Parámetros (0) están inactivas.
-        .filter((t) => t.destino !== 0 && !t.origen.includes(0))
+        // Las filas que pasan por un estado aún sin id en Parámetros (0) están inactivas, y
+        // las que registra el MID (C17) no las acepta de un cliente.
+        .filter(
+          (t) =>
+            t.destino !== 0 && !t.origen.includes(0) && !registraElServidor(t),
+        )
         .forEach((t) =>
           t.origen.forEach((origen) =>
             (t.roles.length ? t.roles : ['CUALQUIERA']).forEach((rol) =>
@@ -171,6 +177,8 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
   const ID_CONTRAPARTES = 99997;
   const ID_MINUTA_APROBADA = 99996;
   let validar: typeof validarCambioEstado;
+  let cierre: typeof import('./maquina-estados').cierreTrasFirma;
+  let puedeCerrarse: typeof puedeCerrarseTrasFirma;
   let estadosInternos: Record<string, number>;
   let idOriginal: number;
   let idContrapartesOriginal: number;
@@ -189,7 +197,10 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
       estadosInternos.SIN_APROBACION_JEFE = ID_SIN_APROBACION;
       estadosInternos.EN_REVISION_CONTRAPARTES = ID_CONTRAPARTES;
       estadosInternos.MINUTA_APROBADA = ID_MINUTA_APROBADA;
-      validar = require('./maquina-estados').validarCambioEstado;
+      const maquina = require('./maquina-estados');
+      validar = maquina.validarCambioEstado;
+      cierre = maquina.cierreTrasFirma;
+      puedeCerrarse = maquina.puedeCerrarseTrasFirma;
     });
   });
 
@@ -373,25 +384,32 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
       ).toEqual({ permitido: false, motivo: 'estado' });
     });
 
-    it('C17: con las dos firmas de la ronda pasa a MINUTA_APROBADA, sin actor', () => {
+    it('C17: con las dos firmas de la ronda el MID cierra en MINUTA_APROBADA; ningún cliente puede registrarlo', () => {
       const ambas = [
         ...ordenadorPrimero(),
         EI.EN_FIRMA_CONTRATISTA,
         EI.FIRMADO_CONTRATISTA,
       ];
-      expect(
-        validar(
-          UE.RECTORIA,
-          EI.FIRMADO_CONTRATISTA,
-          ID_MINUTA_APROBADA,
-          EG.SUSCRITO,
-          ROLES.PROVEEDOR,
-          ambas,
-        ),
-      ).toEqual({
-        permitido: true,
-        transicion: expect.objectContaining({ evento: 'automatico', roles: [] }),
-      });
+      expect(cierre(UE.RECTORIA, EI.FIRMADO_CONTRATISTA, ambas)).toEqual(
+        expect.objectContaining({
+          evento: 'automatico',
+          roles: [],
+          destino: ID_MINUTA_APROBADA,
+          estadoGeneral: EG.SUSCRITO,
+        }),
+      );
+      Object.values(ROLES).forEach((rol) =>
+        expect(
+          validar(
+            UE.RECTORIA,
+            EI.FIRMADO_CONTRATISTA,
+            ID_MINUTA_APROBADA,
+            EG.SUSCRITO,
+            rol,
+            ambas,
+          ),
+        ).toEqual({ permitido: false, motivo: 'rol' }),
+      );
       // Con las dos firmas, ninguna parte vuelve a tomarlo.
       expect(
         validar(
@@ -405,7 +423,17 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
       ).toEqual({ permitido: false, motivo: 'estado' });
     });
 
+    it('el MID solo lee el historial para el cierre tras una firma de Rectoría', () => {
+      expect(puedeCerrarse(UE.RECTORIA, EI.FIRMADO_ORDENADOR)).toBe(true);
+      expect(puedeCerrarse(UE.RECTORIA, EI.FIRMADO_CONTRATISTA)).toBe(true);
+      expect(puedeCerrarse(UE.RECTORIA, EI.EN_FIRMA_ORDENADOR)).toBe(false);
+      expect(puedeCerrarse(UE.RECTORIA, ID_CONTRAPARTES)).toBe(false);
+      // IDEXUD no tiene cierre del servidor: su paso automático lo encadena el MF.
+      expect(puedeCerrarse(UE.IDEXUD, EI.FIRMADO_CONTRATISTA)).toBe(false);
+    });
+
     it('C17 no se registra mientras falte una firma', () => {
+      expect(cierre(UE.RECTORIA, EI.FIRMADO_ORDENADOR, ordenadorPrimero())).toBeNull();
       expect(
         validar(
           UE.RECTORIA,

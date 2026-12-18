@@ -6,10 +6,11 @@ import { environment } from 'src/environments/environment';
  * COPIA de la tabla de gestion_contractual_mf/src/app/utils/maquina-estados.ts:
  * cualquier cambio en las filas se hace en los dos proyectos.
  * El MF la usa para mostrar acciones y decidir el estado destino; el MID, para
- * rechazar al registrar un estado que la tabla no permite.
+ * rechazar al registrar un estado que la tabla no permite y para registrar el cierre de
+ * Rectoría cuando firman las dos partes (C17).
  *
  * Cada fila reproduce una fila de las matrices validadas de la documentación
- * (Rectoría, IDEXUD). En Rectoría la máquina termina en MINUTA_APROBADA, que se registra
+ * (Rectoría, IDEXUD). En Rectoría la máquina termina en MINUTA_APROBADA, que el MID registra
  * sin actor cuando firman las dos partes (C17); en IDEXUD, en FIRMAS_COMPLETAS, cuando el
  * abogado (a) revisa el contrato firmado por las partes y no requiere modificación.
  * El tramo posterior (registro de la póliza y acta de aprobación) no se incluye.
@@ -216,7 +217,7 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
     firmas: 'pendiente',
   },
   {
-    // C17: sin actor; se encadena a la segunda firma (C11 o C13) en el mismo clic.
+    // C17: sin actor; el MID la registra en la misma solicitud de la segunda firma (C11 o C13).
     origen: [EI.FIRMADO_ORDENADOR, EI.FIRMADO_CONTRATISTA],
     evento: EVENTOS.AUTOMATICO,
     actividad: 'Ambas firmas completas',
@@ -408,6 +409,51 @@ function cumpleFirmas(t: TransicionEstado, historial: number[]): boolean {
 }
 
 /**
+ * Fila que registra el MID y no un cliente: el paso automático que depende de que la ronda
+ * tenga las dos firmas (C17 de Rectoría, → MINUTA_APROBADA). El MID la registra en la misma
+ * solicitud de la segunda firma; por eso `validarCambioEstado` la rechaza si llega de un cliente.
+ */
+export function registraElServidor(t: TransicionEstado): boolean {
+  return t.evento === EVENTOS.AUTOMATICO && t.firmas === 'completas';
+}
+
+function filasDelServidorDesde(
+  unidadEjecutora: number,
+  estado: number,
+): TransicionEstado[] {
+  return (TRANSICIONES[unidadEjecutora] ?? []).filter(
+    (t) => filaActiva(t) && registraElServidor(t) && t.origen.includes(estado),
+  );
+}
+
+/**
+ * Indica si, tras registrar `estado` (una firma), el MID debe leer el historial para decidir
+ * el cierre automático: hay una fila del servidor activa desde ese estado.
+ */
+export function puedeCerrarseTrasFirma(
+  unidadEjecutora: number,
+  estado: number,
+): boolean {
+  return filasDelServidorDesde(unidadEjecutora, estado).length > 0;
+}
+
+/**
+ * Cierre que el MID registra tras la firma que dejó el contrato en `estado`, o `null` si
+ * falta una firma de la ronda. `historial` termina en `estado`, del más antiguo al actual.
+ */
+export function cierreTrasFirma(
+  unidadEjecutora: number,
+  estado: number,
+  historial: number[],
+): TransicionEstado | null {
+  return (
+    filasDelServidorDesde(unidadEjecutora, estado).find((t) =>
+      cumpleFirmas(t, historial),
+    ) ?? null
+  );
+}
+
+/**
  * Indica si validar un cambio desde `actual` requiere el historial de estados: alguna
  * fila activa desde ese estado depende de las firmas de la ronda.
  */
@@ -433,7 +479,8 @@ export type ValidacionCambioEstado =
  * - `estado`: desde el estado actual no hay una fila hacia ese destino y estado general
  *   (transición no permitida, o el contrato cambió de estado antes de esta solicitud).
  * - `rol`: la transición existe, pero el rol no está autorizado para registrarla.
- *   Las filas sin actor (paso automático) aceptan el rol de quien encadena el paso.
+ *   Las filas sin actor (paso automático) aceptan el rol de quien encadena el paso,
+ *   salvo las que registra el MID (`registraElServidor`, C17): ningún cliente las registra.
  *
  * `historial` son los estados internos del contrato, del más antiguo al actual; decide
  * las filas que dependen de las firmas de la ronda (C15–C17). Sin él se toma solo el
@@ -462,7 +509,9 @@ export function validarCambioEstado(
   if (candidatas.length === 0) return { permitido: false, motivo: 'estado' };
 
   const transicion = candidatas.find(
-    (t) => t.roles.length === 0 || t.roles.includes(rol),
+    (t) =>
+      !registraElServidor(t) &&
+      (t.roles.length === 0 || t.roles.includes(rol)),
   );
   return transicion
     ? { permitido: true, transicion }

@@ -28,7 +28,13 @@ import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 import { aQueryCrud } from '../utils/query-crud.utils';
 import { environment } from 'src/environments/environment';
 import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
-import { requiereHistorial, validarCambioEstado } from './maquina-estados';
+import {
+  cierreTrasFirma,
+  puedeCerrarseTrasFirma,
+  requiereHistorial,
+  TransicionEstado,
+  validarCambioEstado,
+} from './maquina-estados';
 
 // Tipo de parámetro de las vigencias: el Nombre de cada parámetro es el año.
 const TIPO_PARAMETRO_VIGENCIA = 121;
@@ -847,7 +853,94 @@ export class ContratoGeneralService {
         contrato_general_id: { id },
       }),
     );
-    return { estado: data?.Data ?? null, numero_contrato: numeroContrato };
+    const cierre = await this.registrarCierreTrasFirma(contrato, cambio);
+    return {
+      estado: data?.Data ?? null,
+      numero_contrato: numeroContrato,
+      ...(cierre && { cierre }),
+    };
+  }
+
+  /**
+   * C17 de Rectoría: si con la firma recién registrada la ronda tiene las dos firmas, el
+   * MID registra el cierre (MINUTA_APROBADA) en la misma solicitud, a nombre de quien
+   * firmó. Devuelve el estado del cierre, o `null` si falta una firma.
+   */
+  private async registrarCierreTrasFirma(
+    contrato: any,
+    cambio: RegistrarEstadoContratoDto,
+  ): Promise<{
+    estado_interno_parametro_id: number;
+    estado_parametro_id: number;
+  } | null> {
+    const unidad = Number(contrato.unidad_ejecutora_id);
+    const firma = cambio.estado_interno_parametro_id;
+    if (!puedeCerrarseTrasFirma(unidad, firma)) return null;
+
+    const historial = await this.leerHistorialEstadosInternos(contrato.id);
+    // El historial ya trae la firma recién registrada; se asegura por si llega sin ella.
+    const conFirma =
+      historial[historial.length - 1] === firma ? historial : [...historial, firma];
+    const transicion = cierreTrasFirma(unidad, firma, conFirma);
+    if (!transicion) return null;
+
+    await this.escribirCierre(contrato.id, transicion, cambio);
+    return {
+      estado_interno_parametro_id: transicion.destino,
+      estado_parametro_id: transicion.estadoGeneral,
+    };
+  }
+
+  /**
+   * Escribe el cierre. Si el CRUD no respondió o respondió 5xx, lo intenta una vez más,
+   * salvo que el primer intento sí haya quedado registrado (se perdió la respuesta). El
+   * error que no se reintenta, o el del reintento, se propaga tal como lo envió el CRUD
+   * (status y cuerpo de su customerror), igual que en el resto de escrituras.
+   */
+  private async escribirCierre(
+    contratoId: number,
+    transicion: TransicionEstado,
+    cambio: RegistrarEstadoContratoDto,
+  ): Promise<void> {
+    const escribir = () =>
+      this.escribirCrud(() =>
+        this.gestionContractualCrud.post(`${RECURSOS_CRUD.estadoContrato}/`, {
+          estado_parametro_id: transicion.estadoGeneral,
+          estado_interno_parametro_id: transicion.destino,
+          usuario_id: cambio.usuario_id,
+          usuario_rol: cambio.usuario_rol,
+          contrato_general_id: { id: contratoId },
+        }),
+      );
+    try {
+      await escribir();
+      return;
+    } catch (error) {
+      const rechazoDelCrud =
+        error instanceof HttpException && error.getStatus() < 500;
+      if (rechazoDelCrud) throw this.cierreNoRegistrado(contratoId, error);
+      this.logger.warn(
+        `No se registró el cierre automático del contrato ${contratoId}; se reintenta: ` +
+          `${error?.message}`,
+      );
+    }
+    try {
+      if ((await this.leerEstadoInternoActual(contratoId)) === transicion.destino) {
+        return;
+      }
+      await escribir();
+    } catch (error) {
+      throw this.cierreNoRegistrado(contratoId, error);
+    }
+  }
+
+  /** Deja en el log el contrato sin cierre y devuelve el mismo error, sin cambiarlo. */
+  private cierreNoRegistrado(contratoId: number, error: any): any {
+    this.logger.error(
+      `El contrato ${contratoId} quedó con las dos firmas sin el cierre automático ` +
+        `(MINUTA_APROBADA): ${error?.message}`,
+    );
+    return error;
   }
 
   /**
