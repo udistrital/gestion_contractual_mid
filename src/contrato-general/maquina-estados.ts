@@ -382,15 +382,19 @@ function filaActiva(t: TransicionEstado): boolean {
 /**
  * Firmas de la ronda actual según el historial de estados internos del contrato (del más
  * antiguo al más reciente, con el actual al final): cuentan desde la última entrada a
- * EN_REVISION_CONTRAPARTES (C15–C17). Sin esa entrada, cuenta todo el historial.
+ * EN_REVISION_CONTRAPARTES (C15–C17) o, si es posterior, desde el último RECHAZADO: un
+ * rechazo cierra la ronda aunque el historial no tenga EN_REVISION_CONTRAPARTES (contratos
+ * que empezaron a firmarse con el flujo anterior). Sin ninguna de las dos, cuenta todo.
  */
 export function firmasDeLaRonda(historial: number[]): {
   ordenador: boolean;
   contratista: boolean;
 } {
-  const ronda = historial.slice(
-    historial.lastIndexOf(EI.EN_REVISION_CONTRAPARTES) + 1,
+  const inicio = Math.max(
+    historial.lastIndexOf(EI.EN_REVISION_CONTRAPARTES),
+    historial.lastIndexOf(EI.RECHAZADO),
   );
+  const ronda = historial.slice(inicio + 1);
   return {
     ordenador: ronda.includes(EI.FIRMADO_ORDENADOR),
     contratista: ronda.includes(EI.FIRMADO_CONTRATISTA),

@@ -452,6 +452,46 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
         ),
       ).toEqual(expect.objectContaining({ permitido: true }));
     });
+
+    it('sin EN_REVISION_CONTRAPARTES en el historial (flujo anterior), el rechazo también cierra la ronda', () => {
+      const historial = [
+        EI.BORRADOR,
+        EI.EN_REVISION_JEFE,
+        EI.APROBADO_JEFE,
+        EI.EN_FIRMA_CONTRATISTA,
+        EI.FIRMADO_CONTRATISTA,
+        EI.RECHAZADO,
+        EI.EN_REVISION_JEFE,
+        EI.APROBADO_JEFE,
+        EI.EN_FIRMA_ORDENADOR,
+        EI.FIRMADO_ORDENADOR,
+      ];
+      expect(firmasDeLaRonda(historial)).toEqual({
+        ordenador: true,
+        contratista: false,
+      });
+      // Falta la firma del contratista: C15 y no el cierre (C17).
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_ORDENADOR,
+          EI.EN_FIRMA_CONTRATISTA,
+          EG.SUSCRITO,
+          ROLES.PROVEEDOR,
+          historial,
+        ),
+      ).toEqual(expect.objectContaining({ permitido: true }));
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.FIRMADO_ORDENADOR,
+          ID_MINUTA_APROBADA,
+          EG.SUSCRITO,
+          ROLES.PROVEEDOR,
+          historial,
+        ),
+      ).toEqual({ permitido: false, motivo: 'estado' });
+    });
   });
 
   it('rol: el abogado(a) de Rectoría y el jefe de IDEXUD no pueden registrarlo', () => {
