@@ -354,6 +354,57 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
     expect(crud.isDone()).toBe(true);
   });
 
+  it('500: si el CRUD rechaza el cierre dos veces, el cliente recibe su error sin cambios', async () => {
+    const [EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA] = [6802, 6804];
+    const firma = {
+      estado_parametro_id: SUSCRITO,
+      estado_interno_parametro_id: FIRMADO_CONTRATISTA,
+      usuario_id: 7,
+      usuario_rol: 'PROVEEDOR',
+    };
+    // Cuerpo del customerror del CRUD (utils_oas): debe llegar al cliente tal cual.
+    const errorDelCrud = {
+      Success: false,
+      Status: '500',
+      Message: 'Error service InternalServerError: estado no registrado',
+      Data: null,
+    };
+    const crud = nock(CRUD)
+      .get('/contratos-generales/42')
+      .reply(200, { Status: '200', Data: { ...contrato, numero_contrato: 'R-1' } })
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(EN_FIRMA_CONTRATISTA))
+      .post('/estados-contrato/', { ...firma, contrato_general_id: { id: 42 } })
+      .reply(201, { Status: '201', Data: { id: 10, actual: true } })
+      .get('/estados-contrato/')
+      .query((q) => q.order === 'asc')
+      .reply(200, {
+        Status: '200',
+        Data: [EN_REVISION_CONTRAPARTES, 6801, 6808, EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA].map(
+          (estado_interno_parametro_id) => ({ estado_interno_parametro_id }),
+        ),
+      })
+      .post('/estados-contrato/', (cuerpo) => cuerpo.estado_interno_parametro_id === MINUTA_APROBADA)
+      .reply(500, errorDelCrud)
+      // Antes de reintentar, el MID revisa que el primer intento no haya quedado registrado.
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(FIRMADO_CONTRATISTA))
+      .post('/estados-contrato/', (cuerpo) => cuerpo.estado_interno_parametro_id === MINUTA_APROBADA)
+      .reply(500, errorDelCrud);
+    tokenConRoles([firma.usuario_rol]);
+
+    const res = await request(app.getHttpServer())
+      .post(RUTA)
+      .set('Authorization', TOKEN)
+      .send(firma)
+      .expect(500);
+
+    expect(res.body).toEqual(errorDelCrud);
+    expect(crud.isDone()).toBe(true);
+  });
+
   describe('máquina de estados (#428): no escribe una transición que la tabla no permite', () => {
     const sinEscribir = () =>
       nock(CRUD)
