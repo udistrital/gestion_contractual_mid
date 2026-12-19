@@ -429,28 +429,29 @@ describe('ContratoGeneralService', () => {
   describe('registrarEstado', () => {
     const SUSCRITO = 6774;
     const POR_SUSCRIBIR = 6773;
-    const { BORRADOR, EN_REVISION_JEFE, APROBADO_JEFE, EN_REVISION_ORDENADOR } = {
+    const { BORRADOR, EN_REVISION_JEFE, APROBADO_JEFE, EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA } = {
       BORRADOR: 6799,
       EN_REVISION_JEFE: 6800,
       APROBADO_JEFE: 6809,
-      EN_REVISION_ORDENADOR: 6821,
+      EN_FIRMA_CONTRATISTA: 6802,
+      FIRMADO_CONTRATISTA: 6804,
     };
-    // E6 de IDEXUD: el jefe envía al ordenador y el contrato pasa a SUSCRITO.
+    // IDEXUD: el contratista firma y el contrato queda en SUSCRITO.
     const cambio = {
       estado_parametro_id: SUSCRITO,
-      estado_interno_parametro_id: EN_REVISION_ORDENADOR,
+      estado_interno_parametro_id: FIRMADO_CONTRATISTA,
       usuario_id: 7,
-      usuario_rol: 'JEFE_CONTRATACION_IDEXUD',
+      usuario_rol: 'PROVEEDOR',
     };
     const contrato = (extra: Record<string, unknown> = {}) => ({
       data: {
         Data: { id: 42, unidad_ejecutora_id: 6819, vigencia_id: 9001, numero_contrato: null, ...extra },
       },
     });
-    // El MID lee el contrato y su estado interno actual (por defecto APROBADO_JEFE).
+    // El MID lee el contrato y su estado interno actual (por defecto EN_FIRMA_CONTRATISTA).
     const responder = (
       extra: Record<string, unknown> = {},
-      actual: number | null = APROBADO_JEFE,
+      actual: number | null = EN_FIRMA_CONTRATISTA,
     ) =>
       crudGetMock.mockImplementation(async (url: string) =>
         url === 'estados-contrato/'
@@ -489,6 +490,7 @@ describe('ContratoGeneralService', () => {
         ...cambio,
         estado_parametro_id: POR_SUSCRIBIR,
         estado_interno_parametro_id: APROBADO_JEFE,
+        usuario_rol: 'JEFE_CONTRATACION_IDEXUD',
       };
       responder({}, EN_REVISION_JEFE);
 

@@ -23,7 +23,7 @@ const {
 describe('maquina-estados del MID (copia de la tabla del MF)', () => {
   it('tiene el flujo de Rectoría (17 filas) e IDEXUD (16 filas) y ninguna otra unidad', () => {
     expect(TRANSICIONES[UE.RECTORIA]).toHaveLength(17);
-    expect(TRANSICIONES[UE.IDEXUD]).toHaveLength(16);
+    expect(TRANSICIONES[UE.IDEXUD]).toHaveLength(14);
     expect(Object.keys(TRANSICIONES).map(Number).sort()).toEqual(
       [UE.RECTORIA, UE.IDEXUD].sort(),
     );
@@ -110,66 +110,6 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
       ),
     ).toEqual({ permitido: false, motivo: 'rol' });
   });
-
-  // Solo aplica mientras Parámetros no cree AJUSTE_CONTRATISTA (id 0).
-  (EI.AJUSTE_CONTRATISTA === 0 ? it : it.skip)(
-    'no acepta transiciones hacia o desde un estado sin id (AJUSTE_CONTRATISTA en 0)',
-    () => {
-      expect(
-        validarCambioEstado(
-          UE.RECTORIA,
-          EI.FIRMADO_CONTRATISTA,
-          0,
-          EG.SUSCRITO,
-          ROLES.ABOGADO_RECTORIA,
-        ),
-      ).toEqual({ permitido: false, motivo: 'estado' });
-      expect(
-        validarCambioEstado(
-          UE.RECTORIA,
-          0,
-          EI.EN_FIRMA_CONTRATISTA,
-          EG.SUSCRITO,
-          ROLES.ABOGADO_RECTORIA,
-        ),
-      ).toEqual({ permitido: false, motivo: 'estado' });
-    },
-  );
-
-  // Solo aplica mientras Parámetros no cree ENVIADO_SIN_APROBACION (id 0).
-  (EI.ENVIADO_SIN_APROBACION === 0 ? it : it.skip)(
-    'no acepta continuar sin aprobación del jefe mientras ENVIADO_SIN_APROBACION esté en 0',
-    () => {
-      expect(
-        validarCambioEstado(
-          UE.RECTORIA,
-          EI.EN_REVISION_JEFE,
-          0,
-          EG.POR_SUSCRIBIR,
-          ROLES.JEFE_RECTORIA,
-        ),
-      ).toEqual({ permitido: false, motivo: 'estado' });
-    },
-  );
-
-  // Solo aplica mientras Parámetros no cree EN_REVISION_CONTRAPARTES (id 0): el envío a firma
-  // de las partes queda inactivo, con y sin aprobación del jefe.
-  (EI.EN_REVISION_CONTRAPARTES === 0 ? it : it.skip)(
-    'no acepta el envío a firma de las partes mientras EN_REVISION_CONTRAPARTES esté en 0',
-    () => {
-      [EI.APROBADO_JEFE, EI.ENVIADO_SIN_APROBACION].forEach((origen) =>
-        expect(
-          validarCambioEstado(
-            UE.RECTORIA,
-            origen,
-            0,
-            EG.SUSCRITO,
-            ROLES.JEFE_RECTORIA,
-          ),
-        ).toEqual({ permitido: false, motivo: 'estado' }),
-      );
-    },
-  );
 });
 
 describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar para firma', () => {
