@@ -50,18 +50,25 @@ const CAMPOS_FILTRO_CONTRATO: Record<string, string> = {
   'contratista.tipo_persona_id': 'tipo_persona_id',
 };
 
+const ESTADO_INTERNO_APROBADO_JEFE = 6809;
+
 // Campos que se piden al CRUD para el listado, con el nombre del campo en Go
-// (el CRUD los busca así). Son los que pedía el MID al CRUD en NestJS:
-// vigencia, tipo_contrato_id y contratista, más id y fechas; estados llega con
-// include. Así la respuesta sigue igual de liviana.
+// (el CRUD los busca así). Incluye los datos que muestra la tabla de consulta
+// (número/consecutivo, unidad ejecutora, valor, tipo, contratista y fechas);
+// estados llega con include.
 const CAMPOS_LISTADO = [
   'Id',
+  'NumeroContrato',
+  'ConsecutivoElaboracion',
   'VigenciaId',
+  'UnidadEjecutoraId',
   'TipoContratoId',
+  'TipoMonedaId',
+  'ValorPesos',
+  'ValorContratoMe',
   'ProveedorNumeroDocumento',
   'TipoPersonaId',
   'ClaseProveedorId',
-  'UnidadEjecutoraId',
   'FechaCreacion',
   'FechaModificacion',
 ].join(',');
@@ -169,9 +176,15 @@ export class ContratoGeneralService {
             const newKey = key.replace('_id', '');
 
             if (parametrosMap && parametrosMap.has(contratoRaw[key])) {
-              contratoTransformado[ids ? newKey : key] = parametrosMap.get(
-                contratoRaw[key],
-              )?.Nombre;
+              const parametro = parametrosMap.get(contratoRaw[key]);
+              contratoTransformado[ids ? newKey : key] = parametro?.Nombre;
+              if (
+                key === 'tipo_moneda_id' &&
+                parametro?.CodigoAbreviacion?.trim()
+              ) {
+                contratoTransformado.tipo_moneda_codigo =
+                  parametro.CodigoAbreviacion.trim().toUpperCase();
+              }
             }
           }
         });
@@ -197,16 +210,17 @@ export class ContratoGeneralService {
           const tipoPersonaMap = cacheParametros.get(
             this.parameterMap.tipo_persona_id,
           );
-          if (
-            tipoPersonaMap &&
-            contratoTransformado.contratista.tipo_persona_id != null
-          ) {
-            ids
-              ? contratoTransformado.contratista.tipo_persona
-              : (contratoTransformado.contratista.tipo_persona_id =
-                  tipoPersonaMap.get(
-                    contratoTransformado.contratista.tipo_persona_id,
-                  )?.Nombre ?? contratoTransformado.contratista.tipo_persona_id);
+          const tipoPersonaIdRaw =
+            contratoTransformado.contratista.tipo_persona_id;
+          if (tipoPersonaMap && tipoPersonaIdRaw != null) {
+            const nombreParam = tipoPersonaMap.get(tipoPersonaIdRaw)?.Nombre;
+            if (ids) {
+              contratoTransformado.contratista.tipo_persona =
+                nombreParam ?? tipoPersonaIdRaw;
+            } else {
+              contratoTransformado.contratista.tipo_persona_id =
+                nombreParam ?? tipoPersonaIdRaw;
+            }
           }
         }
 
@@ -215,9 +229,17 @@ export class ContratoGeneralService {
           contratoRaw.contratista?.numero_documento ?? 'Desconocido';
 
         if (numeroDocumento !== 'Desconocido') {
-          const contratistaNombre =
-            await this.consultarProveedor(numeroDocumento);
-          contratoTransformado.contratista.nombre = contratistaNombre;
+          const proveedor = await this.consultarProveedor(numeroDocumento);
+          contratoTransformado.contratista.nombre = proveedor.nombre;
+
+          if (proveedor.tipoPersona) {
+            const claveTipo = ids ? 'tipo_persona' : 'tipo_persona_id';
+            const valorActual = contratoTransformado.contratista[claveTipo];
+            if (valorActual == null || typeof valorActual === 'number') {
+              contratoTransformado.contratista[claveTipo] =
+                proveedor.tipoPersona;
+            }
+          }
         }
 
         return contratoTransformado;
@@ -241,21 +263,34 @@ export class ContratoGeneralService {
           if (contratoRaw[key] != null) {
             const parametrosMap = cacheParametros.get(tipoParametroId);
             if (parametrosMap && parametrosMap.has(contratoRaw[key])) {
+              const parametro = parametrosMap.get(contratoRaw[key]);
               contratoTransformado[key] = contratoRaw[key];
-              contratoTransformado[key.replace('_id', '')] = parametrosMap.get(
-                contratoRaw[key],
-              )?.Nombre;
+              contratoTransformado[key.replace('_id', '')] = parametro?.Nombre;
+              if (
+                key === 'tipo_moneda_id' &&
+                parametro?.CodigoAbreviacion?.trim()
+              ) {
+                contratoTransformado.tipo_moneda_codigo =
+                  parametro.CodigoAbreviacion.trim().toUpperCase();
+              }
             }
           }
         });
 
-        ['vigencia', 'fecha_creacion', 'fecha_modificacion'].forEach(
-          (campo) => {
-            if (contratoRaw[campo] !== undefined) {
-              contratoTransformado[campo] = contratoRaw[campo];
-            }
-          },
-        );
+        [
+          'numero_contrato',
+          'consecutivo_elaboracion',
+          'vigencia',
+          'valor_pesos',
+          'valor_contrato_me',
+          'fecha_creacion',
+          'fecha_modificacion',
+          'fecha_aprobado',
+        ].forEach((campo) => {
+          if (contratoRaw[campo] !== undefined) {
+            contratoTransformado[campo] = contratoRaw[campo];
+          }
+        });
 
         if (contratoRaw.estados) {
           contratoTransformado.estados = {
@@ -343,8 +378,17 @@ export class ContratoGeneralService {
           const numeroDocumento =
             contratoRaw.contratista.numero_documento ?? 'Desconocido';
           if (numeroDocumento !== 'Desconocido') {
-            contratoTransformado.contratista.nombre =
-              await this.consultarProveedor(numeroDocumento);
+            const proveedor = await this.consultarProveedor(numeroDocumento);
+            contratoTransformado.contratista.nombre = proveedor.nombre;
+            if (
+              proveedor.tipoPersona &&
+              (contratoTransformado.contratista.tipo_persona == null ||
+                typeof contratoTransformado.contratista.tipo_persona ===
+                  'number')
+            ) {
+              contratoTransformado.contratista.tipo_persona =
+                proveedor.tipoPersona;
+            }
           } else {
             contratoTransformado.contratista.nombre = null;
           }
@@ -589,9 +633,24 @@ export class ContratoGeneralService {
       fecha_modificacion: contrato.fecha_modificacion,
     };
 
-    const actual = (Array.isArray(estados) ? estados : []).find(
-      (estado) => estado?.actual,
-    );
+    if (contrato.numero_contrato !== undefined) {
+      resultado.numero_contrato = contrato.numero_contrato;
+    }
+    if (contrato.consecutivo_elaboracion !== undefined) {
+      resultado.consecutivo_elaboracion = contrato.consecutivo_elaboracion;
+    }
+    if (contrato.tipo_moneda_id !== undefined) {
+      resultado.tipo_moneda_id = contrato.tipo_moneda_id;
+    }
+    if (contrato.valor_pesos !== undefined) {
+      resultado.valor_pesos = contrato.valor_pesos;
+    }
+    if (contrato.valor_contrato_me !== undefined) {
+      resultado.valor_contrato_me = contrato.valor_contrato_me;
+    }
+
+    const listaEstados = Array.isArray(estados) ? estados : [];
+    const actual = listaEstados.find((estado) => estado?.actual);
     if (actual) {
       // El CRUD entrega la llave foránea como el objeto del contrato.
       resultado.estados = {
@@ -599,6 +658,14 @@ export class ContratoGeneralService {
         contrato_general_id:
           actual.contrato_general_id?.id ?? actual.contrato_general_id,
       };
+    }
+
+    const estadoAprobado = this.seleccionarAprobacionMasReciente(listaEstados);
+    const fechaAprobado = this.extraerFechaSoloDia(
+      estadoAprobado?.fecha_evento ?? estadoAprobado?.fecha_creacion,
+    );
+    if (fechaAprobado) {
+      resultado.fecha_aprobado = fechaAprobado;
     }
 
     if (
@@ -613,6 +680,43 @@ export class ContratoGeneralService {
     }
 
     return resultado;
+  }
+
+  private seleccionarAprobacionMasReciente(listaEstados: any[]): any | undefined {
+    const aprobaciones = listaEstados.filter(
+      (estado) =>
+        Number(estado?.estado_interno_parametro_id) ===
+        ESTADO_INTERNO_APROBADO_JEFE,
+    );
+    if (aprobaciones.length === 0) {
+      return undefined;
+    }
+
+    const marcaTiempo = (estado: any): number => {
+      const ms = Date.parse(estado?.fecha_creacion ?? estado?.fecha_evento ?? '');
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+
+    return aprobaciones.reduce((reciente, candidato) => {
+      const tCandidato = marcaTiempo(candidato);
+      const tReciente = marcaTiempo(reciente);
+      if (tCandidato !== tReciente) {
+        return tCandidato > tReciente ? candidato : reciente;
+      }
+      return Number(candidato?.id ?? 0) >= Number(reciente?.id ?? 0)
+        ? candidato
+        : reciente;
+    });
+  }
+
+  // Devuelve YYYY-MM-DD para evitar que fechas medianoche UTC se corran un día en UTC-5.
+  private extraerFechaSoloDia(valor: unknown): string | null {
+    const texto = valor != null ? String(valor).trim() : '';
+    if (!texto) {
+      return null;
+    }
+    const coincidencia = texto.match(/^(\d{4}-\d{2}-\d{2})/);
+    return coincidencia ? coincidencia[1] : texto;
   }
 
   // Año de cada vigencia por el Id de su parámetro, tomado del caché de
@@ -672,17 +776,48 @@ export class ContratoGeneralService {
     };
   }
 
-  private async consultarProveedor(id: number): Promise<string | null> {
+  private formatearTipoPersonaProveedor(raw: any): string | null {
+    const texto =
+      typeof raw === 'string'
+        ? raw.trim()
+        : typeof raw?.valor === 'string'
+          ? raw.valor.trim()
+          : '';
+    if (!texto) {
+      return null;
+    }
+
+    const normalizado = texto
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase();
+
+    if (normalizado === 'NATURAL' || normalizado === 'PERSONA NATURAL') {
+      return 'Persona Natural';
+    }
+    if (normalizado === 'JURIDICA' || normalizado === 'PERSONA JURIDICA') {
+      return 'Persona Jurídica';
+    }
+    return texto;
+  }
+
+  private async consultarProveedor(
+    id: number,
+  ): Promise<{ nombre: string | null; tipoPersona: string | null }> {
     try {
       const data = validarRespuesta(
         await this.proveedoresMid.get<ContratoResponse>(
           `contratistas?id=${id}`,
         ),
       );
-      return data.Data.proveedor.nombre_completo_proveedor;
+      const proveedor = data?.Data?.proveedor;
+      return {
+        nombre: proveedor?.nombre_completo_proveedor ?? null,
+        tipoPersona: this.formatearTipoPersonaProveedor(proveedor?.tipo_persona),
+      };
     } catch (error) {
       console.error('Error en consultarProveedor:', error);
-      return null;
+      return { nombre: null, tipoPersona: null };
     }
   }
 

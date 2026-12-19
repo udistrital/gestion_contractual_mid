@@ -47,11 +47,19 @@ function crearParametrosIndexados(): Map<number, Map<number, ParametroBase>> {
   return new Map([
     [112, crearMapa([[6540, 'Prestación de servicios']])],
     [120, crearMapa([[5, 'Persona natural']])],
+    [
+      122,
+      new Map([
+        [6634, { Id: 6634, Nombre: 'Peso Colombiano', Descripcion: '', CodigoAbreviacion: 'COP' }],
+        [6635, { Id: 6635, Nombre: 'Dólar Estadounidense', Descripcion: '', CodigoAbreviacion: 'USD' }],
+      ]),
+    ],
     [123, crearMapa([[301, 'Funcionamiento']])],
     [125, crearMapa([[300, 'Propios']])],
     [127, crearMapa([[302, 'Transferencia']])],
     [132, crearMapa([[10, 'Natural']])],
     [137, crearMapa([[1, 'Por suscribir']])],
+    [146, crearMapa([[6818, '01 - Rectoría'], [6819, '02 - IDEXUD']])],
     // Vigencias (tipo 121): el Nombre es el año.
     [
       121,
@@ -1053,7 +1061,7 @@ describe('ContratoGeneralService', () => {
         query: 'activo:true',
         // Nombres de Go: el CRUD en Beego busca cada campo así.
         fields:
-          'Id,VigenciaId,TipoContratoId,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,UnidadEjecutoraId,FechaCreacion,FechaModificacion',
+          'Id,NumeroContrato,ConsecutivoElaboracion,VigenciaId,UnidadEjecutoraId,TipoContratoId,TipoMonedaId,ValorPesos,ValorContratoMe,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,FechaCreacion,FechaModificacion',
         include: 'estados',
         limit: 10,
         offset: 0,
@@ -1197,6 +1205,139 @@ describe('ContratoGeneralService', () => {
           clase_contratista: 42,
           nombre: 'Proveedor',
         },
+      });
+    });
+    it('getAll incluye número/consecutivo, unidad ejecutora, valor, moneda y la aprobación más reciente en YYYY-MM-DD (#426)', async () => {
+      responder([
+        {
+          Id: 205,
+          NumeroContrato: 'REC-001',
+          ConsecutivoElaboracion: '15',
+          VigenciaId: 9001,
+          UnidadEjecutoraId: 6818,
+          TipoContratoId: 6540,
+          TipoMonedaId: 6635,
+          ValorPesos: null,
+          ValorContratoMe: 12500,
+          ProveedorNumeroDocumento: '123',
+          TipoPersonaId: 10,
+          ClaseProveedorId: 5,
+          FechaCreacion: '2026-02-01T10:00:00Z',
+          FechaModificacion: '2026-02-02T10:00:00Z',
+          estados: [
+            {
+              id: 10,
+              contrato_general_id: { id: 205 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 6809,
+              fecha_evento: '2026-02-05T00:00:00Z',
+              fecha_creacion: '2026-02-05T01:36:00Z',
+              actual: false,
+            },
+            {
+              id: 11,
+              contrato_general_id: { id: 205 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 6809,
+              fecha_evento: '2026-02-10T00:00:00Z',
+              fecha_creacion: '2026-02-10T17:20:00Z',
+              actual: false,
+            },
+            {
+              id: 12,
+              contrato_general_id: { id: 205 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 6801,
+              actual: true,
+            },
+          ],
+        },
+      ]);
+
+      const result = await service.getAll({});
+
+      expect(result.Data[0]).toMatchObject({
+        id: 205,
+        numero_contrato: 'REC-001',
+        consecutivo_elaboracion: '15',
+        vigencia: '2026',
+        unidad_ejecutora_id: 6818,
+        tipo_contrato_id: 'Prestación de servicios',
+        tipo_moneda_id: 'Dólar Estadounidense',
+        tipo_moneda_codigo: 'USD',
+        valor_contrato_me: 12500,
+        fecha_creacion: '2026-02-01T10:00:00Z',
+        fecha_aprobado: '2026-02-10',
+      });
+    });
+
+    it('usa tipo_persona de proveedores_mid cuando tipo_persona_id no está en Parámetros 132 (#426)', async () => {
+      const contratosMock = [
+        {
+          Id: 301,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          ProveedorNumeroDocumento: '1032365185',
+          TipoPersonaId: 6711,
+          estados: [{ id: 20, contrato_general_id: { id: 301 }, estado_parametro_id: 1, actual: true }],
+        },
+        {
+          Id: 302,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          ProveedorNumeroDocumento: '900123456',
+          TipoPersonaId: 6712,
+          estados: [{ id: 21, contrato_general_id: { id: 302 }, estado_parametro_id: 1, actual: true }],
+        },
+      ];
+      mockedAxios.get = jest.fn((url: string, config?: any) => {
+        if (url.includes('contratistas?id=1032365185')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              Data: {
+                proveedor: {
+                  nombre_completo_proveedor: 'JUAN PABLO MORENO RICO',
+                  tipo_persona: 'NATURAL',
+                },
+              },
+            },
+          });
+        }
+        if (url.includes('contratistas?id=900123456')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              Data: {
+                proveedor: {
+                  nombre_completo_proveedor: 'EMPRESA DEMO SAS',
+                  tipo_persona: { valor: 'JURIDICA' },
+                },
+              },
+            },
+          });
+        }
+        return Promise.resolve({
+          status: 200,
+          data:
+            url.includes('parametro')
+              ? vigenciasCrud.data
+              : { Data: contratosMock, Metadata: { total: 2 } },
+        });
+      }) as any;
+
+      const resAll = await service.getAll({});
+      expect(resAll.Data[0].contratista.tipo_persona_id).toBe('Persona Natural');
+      expect(resAll.Data[1].contratista.tipo_persona_id).toBe('Persona Jurídica');
+
+      const resWithIds = await service.getAllWithIds({});
+      expect(resWithIds.Data[0].contratista).toMatchObject({
+        tipo_persona_id: 6711,
+        tipo_persona: 'Persona Natural',
+      });
+      expect(resWithIds.Data[1].contratista).toMatchObject({
+        tipo_persona_id: 6712,
+        tipo_persona: 'Persona Jurídica',
       });
     });
   });
