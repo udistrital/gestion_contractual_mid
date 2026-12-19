@@ -835,9 +835,27 @@ export class ContratoGeneralService {
   // a mitad encuentra el número y no genera otro.
   async registrarEstado(id: number, cambio: RegistrarEstadoContratoDto) {
     const contrato = await this.leerContratoCrud(id);
+    const unidad = Number(contrato.unidad_ejecutora_id);
+    const registroActual = await this.leerEstadoActual(contrato.id);
+    const actual = registroActual
+      ? Number(registroActual.estado_interno_parametro_id)
+      : null;
+    // Desde FIRMADO_ORDENADOR o FIRMADO_CONTRATISTA (Rectoría) la transición depende de
+    // quién firmó en la ronda (C15–C17): solo entonces se lee el historial.
+    const historial = requiereHistorial(unidad, actual)
+      ? await this.leerHistorialEstadosInternos(contrato.id)
+      : undefined;
+    // Segunda firma registrada sin el cierre (falló C17): se completa antes de validar.
+    const reintento = await this.completarCierrePendiente(
+      contrato,
+      cambio,
+      registroActual,
+      historial,
+    );
+    if (reintento) return reintento;
     // Antes de asignar el número o escribir: la transición debe figurar en la
     // máquina de estados de la unidad ejecutora del contrato (#428).
-    await this.validarTransicion(contrato, cambio);
+    this.validarTransicion(contrato, cambio, actual, historial);
     let numeroContrato: string | null = contrato.numero_contrato || null;
 
     if (
@@ -892,6 +910,65 @@ export class ContratoGeneralService {
   }
 
   /**
+   * C17 de Rectoría pendiente: el contrato quedó en la segunda firma (FIRMADO_ORDENADOR o
+   * FIRMADO_CONTRATISTA con las dos firmas de la ronda) porque falló el registro del cierre.
+   * Desde ese estado la tabla no permite ningún otro cambio, así que el MID registra ahora
+   * el cierre, a nombre de quien firmó:
+   * - si la solicitud repite esa firma (el reintento del mismo botón), responde como una firma
+   *   exitosa, con el cierre;
+   * - con cualquier otra solicitud, responde 409 indicando que el contrato quedó aprobado.
+   * Devuelve `null` si el contrato no tiene un cierre pendiente.
+   */
+  private async completarCierrePendiente(
+    contrato: any,
+    cambio: RegistrarEstadoContratoDto,
+    registro: any | null,
+    historial: number[] | undefined,
+  ): Promise<any | null> {
+    const unidad = Number(contrato.unidad_ejecutora_id);
+    const actual = registro
+      ? Number(registro.estado_interno_parametro_id)
+      : null;
+    if (!historial || !puedeCerrarseTrasFirma(unidad, actual)) return null;
+    const transicion = cierreTrasFirma(unidad, actual, historial);
+    if (!transicion) return null;
+
+    this.logger.warn(
+      `El contrato ${contrato.id} tenía las dos firmas sin el cierre (MINUTA_APROBADA); se registra ahora`,
+    );
+    await this.escribirCierre(contrato.id, transicion, {
+      usuario_id: Number(registro.usuario_id),
+      usuario_rol: registro.usuario_rol,
+    });
+    const cierre = {
+      estado_interno_parametro_id: transicion.destino,
+      estado_parametro_id: transicion.estadoGeneral,
+    };
+
+    const repiteLaFirma =
+      cambio.estado_interno_parametro_id === actual &&
+      cambio.usuario_rol === registro.usuario_rol;
+    if (repiteLaFirma) {
+      return {
+        estado: await this.leerEstadoActual(contrato.id),
+        numero_contrato: contrato.numero_contrato || null,
+        cierre,
+      };
+    }
+    throw new HttpException(
+      {
+        Success: false,
+        Status: HttpStatus.CONFLICT,
+        Message:
+          'El contrato ya tenía las dos firmas: se completó su aprobación (Minuta aprobada). ' +
+          'Actualice la consulta.',
+        Data: null,
+      },
+      HttpStatus.CONFLICT,
+    );
+  }
+
+  /**
    * Escribe el cierre. Si el CRUD no respondió o respondió 5xx, lo intenta una vez más,
    * salvo que el primer intento sí haya quedado registrado (se perdió la respuesta). El
    * error que no se reintenta, o el del reintento, se propaga tal como lo envió el CRUD
@@ -900,7 +977,7 @@ export class ContratoGeneralService {
   private async escribirCierre(
     contratoId: number,
     transicion: TransicionEstado,
-    cambio: RegistrarEstadoContratoDto,
+    cambio: Pick<RegistrarEstadoContratoDto, 'usuario_id' | 'usuario_rol'>,
   ): Promise<void> {
     const escribir = () =>
       this.escribirCrud(() =>
@@ -950,17 +1027,13 @@ export class ContratoGeneralService {
    * está autorizado. El controlador ya comprobó que el rol es del usuario según
    * su token.
    */
-  private async validarTransicion(
+  private validarTransicion(
     contrato: any,
     cambio: RegistrarEstadoContratoDto,
-  ): Promise<void> {
+    actual: number | null,
+    historial: number[] | undefined,
+  ): void {
     const unidad = Number(contrato.unidad_ejecutora_id);
-    const actual = await this.leerEstadoInternoActual(contrato.id);
-    // Desde FIRMADO_ORDENADOR o FIRMADO_CONTRATISTA (Rectoría) la transición depende de
-    // quién firmó en la ronda (C15–C17): solo entonces se lee el historial.
-    const historial = requiereHistorial(unidad, actual)
-      ? await this.leerHistorialEstadosInternos(contrato.id)
-      : undefined;
     const validacion = validarCambioEstado(
       unidad,
       actual,
@@ -1000,6 +1073,12 @@ export class ContratoGeneralService {
 
   /** Estado interno actual del contrato, o `null` si aún no tiene estados. */
   private async leerEstadoInternoActual(id: number): Promise<number | null> {
+    const actual = await this.leerEstadoActual(id);
+    return actual ? Number(actual.estado_interno_parametro_id) : null;
+  }
+
+  /** Registro del estado actual del contrato (con quién lo registró), o `null`. */
+  private async leerEstadoActual(id: number): Promise<any | null> {
     const data = await this.escribirCrud(() =>
       this.gestionContractualCrud.get(`${RECURSOS_CRUD.estadoContrato}/`, {
         params: {
@@ -1011,8 +1090,7 @@ export class ContratoGeneralService {
       }),
     );
     const estados: any[] = Array.isArray(data?.Data) ? data.Data : [];
-    const actual = estados.find((e) => e?.estado_interno_parametro_id);
-    return actual ? Number(actual.estado_interno_parametro_id) : null;
+    return estados.find((e) => e?.estado_interno_parametro_id) ?? null;
   }
 
   /** Estados internos del contrato, del más antiguo al más reciente. */
