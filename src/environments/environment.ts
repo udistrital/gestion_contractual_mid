@@ -22,6 +22,12 @@ export const environment = {
     FIRMADO_ORDENADOR: 6808,
     EN_FIRMA_CONTRATISTA: 6802,
     FIRMADO_CONTRATISTA: 6804,
+    // IDEXUD (matriz v5). TODO: reemplazar por el id de cada parámetro cuando Parámetros los cree
+    EN_REVISION_SUPERVISOR: 0,
+    APROBADO_SUPERVISOR: 0,
+    EN_REVISION_ABOGADO: 0,
+    APROBADO_ABOGADO: 0,
+    FIRMADO_JEFE: 0,
     FIRMAS_COMPLETAS: 6817,
     RECHAZADO: 6803,
     DECLINADO: 6807,
