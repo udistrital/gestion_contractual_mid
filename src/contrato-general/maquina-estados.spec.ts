@@ -48,6 +48,10 @@ describe('maquina-estados del MID (copia de la tabla del MF)', () => {
                   t.destino,
                   t.estadoGeneral,
                   rol,
+                  // IDEXUD: las filas del tramo SUSCRITO (E10–E12) requieren la firma del contratista.
+                  t.tramo === 'suscrito'
+                    ? [EI.FIRMADO_CONTRATISTA, origen]
+                    : undefined,
                 ),
               ).toEqual({ permitido: true, transicion: t }),
             ),
