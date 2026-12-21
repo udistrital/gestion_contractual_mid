@@ -11,10 +11,12 @@ import {
   Put,
   Body,
   Headers,
+  Req,
   Optional,
   ParseBoolPipe,
   DefaultValuePipe,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ContratoGeneralService } from './contrato-general.service';
 import { AutorizacionUnidadService } from './autorizacion-unidad.service';
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
@@ -22,6 +24,7 @@ import { ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/
 import { StandardResponse } from '../interfaces/responses.interface';
 import { ParametrosConsultarContratoDto } from './dto/params.dto';
 import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
+import { describirCabeceras } from '../utils/cabeceras-log.utils';
 import { CONTRATO_ID_MAXIMO, ContratoIdPipe } from '../utils/contrato-id.pipe';
 
 @Controller('contratos-generales')
@@ -46,8 +49,11 @@ export class ContratoGeneralController {
   @ApiResponse({ status: 409, description: 'Consecutivo de elaboración en conflicto' })
   async crearContrato(
     @Body() body: Record<string, any>,
-    @Headers('authorization') authorization?: string,
+    @Req() req: Request,
   ): Promise<any> {
+    this.logger.log(
+      `POST /contratos-generales - ${describirCabeceras(req?.headers)}`,
+    );
     try {
       const unidadId = Number(body?.unidad_ejecutora_id);
       if (!Number.isInteger(unidadId) || unidadId <= 0) {
@@ -63,22 +69,23 @@ export class ContratoGeneralController {
         );
       }
 
-      if (!this.autorizacionUnidadService) {
-        throw new HttpException(
-          {
-            Success: false,
-            Status: HttpStatus.INTERNAL_SERVER_ERROR,
-            Message: 'Servicio de autorización de unidad no disponible',
-            Data: null,
-          },
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-
-      await this.autorizacionUnidadService.validarUnidadAutorizada(
-        authorization,
-        unidadId,
-      );
+      // TEMPORAL #430: desactivado mientras se define la integración con WSO2
+      // if (!this.autorizacionUnidadService) {
+      //   throw new HttpException(
+      //     {
+      //       Success: false,
+      //       Status: HttpStatus.INTERNAL_SERVER_ERROR,
+      //       Message: 'Servicio de autorización de unidad no disponible',
+      //       Data: null,
+      //     },
+      //     HttpStatus.INTERNAL_SERVER_ERROR,
+      //   );
+      // }
+      //
+      // await this.autorizacionUnidadService.validarUnidadAutorizada(
+      //   req.headers.authorization,
+      //   unidadId,
+      // );
 
       return await this.contratoGeneralService.crearContrato(body);
     } catch (error) {
@@ -117,69 +124,73 @@ export class ContratoGeneralController {
   async actualizarContrato(
     @Param('id', ContratoIdPipe) id: number,
     @Body() body: Record<string, any>,
-    @Headers('authorization') authorization?: string,
+    @Req() req: Request,
   ): Promise<any> {
+    this.logger.log(
+      `PUT /contratos-generales/${id} - ${describirCabeceras(req?.headers)}`,
+    );
     try {
-      if (!this.autorizacionUnidadService) {
-        throw new HttpException(
-          {
-            Success: false,
-            Status: HttpStatus.INTERNAL_SERVER_ERROR,
-            Message: 'Servicio de autorización de unidad no disponible',
-            Data: null,
-          },
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-
-      const permisos =
-        await this.autorizacionUnidadService.obtenerPermisosUnidad(
-          authorization,
-        );
-
-      if (
-        body?.unidad_ejecutora_id !== undefined &&
-        body?.unidad_ejecutora_id !== null
-      ) {
-        const nuevaUnidad = Number(body.unidad_ejecutora_id);
-        if (!Number.isInteger(nuevaUnidad) || nuevaUnidad <= 0) {
-          throw new HttpException(
-            {
-              Success: false,
-              Status: HttpStatus.BAD_REQUEST,
-              Message: 'unidad_ejecutora_id debe ser un entero positivo',
-              Data: null,
-            },
-            HttpStatus.BAD_REQUEST,
-          );
-        }
-        if (!permisos.autoriza(nuevaUnidad)) {
-          throw new HttpException(
-            {
-              Success: false,
-              Status: HttpStatus.FORBIDDEN,
-              Message:
-                'No tiene permisos para operar contratos en la unidad ejecutora indicada',
-              Data: null,
-            },
-            HttpStatus.FORBIDDEN,
-          );
-        }
-      }
-
-      const actual = await this.contratoGeneralService.consultarInfoContrato(id);
-      if (!permisos.autoriza(Number(actual?.unidad_ejecutora_id))) {
-        throw new HttpException(
-          {
-            Success: false,
-            Status: HttpStatus.FORBIDDEN,
-            Message:
-              'No tiene permisos para modificar un contrato perteneciente a otra unidad ejecutora',
-            Data: null,
-          },
-          HttpStatus.FORBIDDEN,
-        );
-      }
+      // TEMPORAL #430: desactivado mientras se define la integración con WSO2
+      // if (!this.autorizacionUnidadService) {
+      //   throw new HttpException(
+      //     {
+      //       Success: false,
+      //       Status: HttpStatus.INTERNAL_SERVER_ERROR,
+      //       Message: 'Servicio de autorización de unidad no disponible',
+      //       Data: null,
+      //     },
+      //     HttpStatus.INTERNAL_SERVER_ERROR,
+      //   );
+      // }
+      //
+      // const permisos =
+      //   await this.autorizacionUnidadService.obtenerPermisosUnidad(
+      //     req.headers.authorization,
+      //   );
+      //
+      // if (
+      //   body?.unidad_ejecutora_id !== undefined &&
+      //   body?.unidad_ejecutora_id !== null
+      // ) {
+      //   const nuevaUnidad = Number(body.unidad_ejecutora_id);
+      //   if (!Number.isInteger(nuevaUnidad) || nuevaUnidad <= 0) {
+      //     throw new HttpException(
+      //       {
+      //         Success: false,
+      //         Status: HttpStatus.BAD_REQUEST,
+      //         Message: 'unidad_ejecutora_id debe ser un entero positivo',
+      //         Data: null,
+      //       },
+      //       HttpStatus.BAD_REQUEST,
+      //     );
+      //   }
+      //   if (!permisos.autoriza(nuevaUnidad)) {
+      //     throw new HttpException(
+      //       {
+      //         Success: false,
+      //         Status: HttpStatus.FORBIDDEN,
+      //         Message:
+      //           'No tiene permisos para operar contratos en la unidad ejecutora indicada',
+      //         Data: null,
+      //       },
+      //       HttpStatus.FORBIDDEN,
+      //     );
+      //   }
+      // }
+      //
+      // const actual = await this.contratoGeneralService.consultarInfoContrato(id);
+      // if (!permisos.autoriza(Number(actual?.unidad_ejecutora_id))) {
+      //   throw new HttpException(
+      //     {
+      //       Success: false,
+      //       Status: HttpStatus.FORBIDDEN,
+      //       Message:
+      //         'No tiene permisos para modificar un contrato perteneciente a otra unidad ejecutora',
+      //       Data: null,
+      //     },
+      //     HttpStatus.FORBIDDEN,
+      //   );
+      // }
 
       return await this.contratoGeneralService.actualizarContrato(id, body);
     } catch (error) {
@@ -407,7 +418,9 @@ export class ContratoGeneralController {
     description:
       'Antes de escribir valida el cambio con la máquina de estados de la unidad ejecutora del contrato: ' +
       'desde su estado interno actual debe existir una transición hacia estado_interno_parametro_id, ' +
-      'con ese estado_parametro_id y autorizada para usuario_rol.',
+      'con ese estado_parametro_id y autorizada para usuario_rol. ' +
+      'En Rectoría, si la firma completa las dos de la ronda, registra además el cierre ' +
+      '(MINUTA_APROBADA, C17), que ningún cliente puede registrar.',
   })
   @ApiQuery({
     name: 'contrato_id',
@@ -422,7 +435,12 @@ export class ContratoGeneralController {
     },
   })
   @ApiBody({ type: RegistrarEstadoContratoDto })
-  @ApiResponse({ status: 201, description: 'Estado registrado; Data = { estado, numero_contrato }' })
+  @ApiResponse({
+    status: 201,
+    description:
+      'Estado registrado; Data = { estado, numero_contrato } y, si el MID registró el cierre ' +
+      'tras la segunda firma, cierre = { estado_interno_parametro_id, estado_parametro_id }',
+  })
   @ApiResponse({
     status: 400,
     description:

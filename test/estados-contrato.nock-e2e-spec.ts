@@ -6,6 +6,26 @@ import request from 'supertest';
 import nock from 'nock';
 import { ContratoGeneralModule } from './../src/contrato-general/contrato-general.module';
 
+// EN_REVISION_CONTRAPARTES y MINUTA_APROBADA están en 0 hasta que Parámetros cree los
+// estados; con ids simulados, la máquina de estados tiene las transiciones C7 y C17 que usan
+// estas pruebas. jest.mock se ejecuta antes que el resto del archivo: los ids van escritos
+// dentro de la fábrica.
+jest.mock('src/environments/environment', () => {
+  const { environment } = jest.requireActual('src/environments/environment');
+  return {
+    environment: {
+      ...environment,
+      ESTADOS_INTERNOS: {
+        ...environment.ESTADOS_INTERNOS,
+        EN_REVISION_CONTRAPARTES: 99997,
+        MINUTA_APROBADA: 99996,
+      },
+    },
+  };
+});
+const EN_REVISION_CONTRAPARTES = 99997;
+const MINUTA_APROBADA = 99996;
+
 // e2e sin red real: POST /contratos-generales/estados?contrato_id= con el CRUD simulado con nock.
 // Verifica el orden (número antes del estado), el reintento ante un 409 de la única y la
 // validación de contrato_id (udistrital/argo_documentacion#414) y la validación de la
@@ -28,11 +48,10 @@ const SUSCRITO = 6774;
 const POR_SUSCRIBIR = 6773;
 const EN_REVISION_JEFE = 6800;
 const APROBADO_JEFE = 6809;
-const EN_FIRMA_ORDENADOR = 6801;
-// C6 de Rectoría: el jefe envía al ordenador y el contrato pasa a SUSCRITO.
+// C7 de Rectoría: el jefe aprueba y envía a firma; el contrato pasa a SUSCRITO.
 const cambio = {
   estado_parametro_id: SUSCRITO,
-  estado_interno_parametro_id: EN_FIRMA_ORDENADOR,
+  estado_interno_parametro_id: EN_REVISION_CONTRAPARTES,
   usuario_id: 7,
   usuario_rol: 'JEFE_CONTRATACION_RECTOR',
 };
@@ -270,6 +289,119 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       Message: 'Estado del contrato registrado',
       Data: { estado: { id: 4, actual: true }, numero_contrato: null },
     });
+    expect(crud.isDone()).toBe(true);
+  });
+
+  it('201: la segunda firma de Rectoría registra también MINUTA_APROBADA (C17), en la misma solicitud', async () => {
+    const [EN_FIRMA_ORDENADOR, FIRMADO_ORDENADOR] = [6801, 6808];
+    const [EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA] = [6802, 6804];
+    // C13: firma el contratista; el ordenador ya había firmado en la ronda.
+    const firma = {
+      estado_parametro_id: SUSCRITO,
+      estado_interno_parametro_id: FIRMADO_CONTRATISTA,
+      usuario_id: 7,
+      usuario_rol: 'PROVEEDOR',
+    };
+    const crud = nock(CRUD)
+      .get('/contratos-generales/42')
+      .reply(200, { Status: '200', Data: { ...contrato, numero_contrato: 'R-1' } })
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(EN_FIRMA_CONTRATISTA))
+      .post('/estados-contrato/', { ...firma, contrato_general_id: { id: 42 } })
+      .reply(201, { Status: '201', Data: { id: 10, actual: true } })
+      .get('/estados-contrato/')
+      .query({
+        query: 'contrato_general_id.id:42,activo:true',
+        sortby: 'fecha_creacion,id',
+        order: 'asc',
+        limit: '0',
+      })
+      .reply(200, {
+        Status: '200',
+        Data: [
+          EN_REVISION_CONTRAPARTES,
+          EN_FIRMA_ORDENADOR,
+          FIRMADO_ORDENADOR,
+          EN_FIRMA_CONTRATISTA,
+          FIRMADO_CONTRATISTA,
+        ].map((estado_interno_parametro_id) => ({ estado_interno_parametro_id })),
+      })
+      .post('/estados-contrato/', {
+        estado_parametro_id: SUSCRITO,
+        estado_interno_parametro_id: MINUTA_APROBADA,
+        usuario_id: 7,
+        usuario_rol: 'PROVEEDOR',
+        contrato_general_id: { id: 42 },
+      })
+      .reply(201, { Status: '201', Data: { id: 11, actual: true } });
+    tokenConRoles([firma.usuario_rol]);
+
+    const res = await request(app.getHttpServer())
+      .post(RUTA)
+      .set('Authorization', TOKEN)
+      .send(firma)
+      .expect(201);
+
+    expect(res.body.Data).toEqual({
+      estado: { id: 10, actual: true },
+      numero_contrato: 'R-1',
+      cierre: {
+        estado_interno_parametro_id: MINUTA_APROBADA,
+        estado_parametro_id: SUSCRITO,
+      },
+    });
+    expect(crud.isDone()).toBe(true);
+  });
+
+  it('500: si el CRUD rechaza el cierre dos veces, el cliente recibe su error sin cambios', async () => {
+    const [EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA] = [6802, 6804];
+    const firma = {
+      estado_parametro_id: SUSCRITO,
+      estado_interno_parametro_id: FIRMADO_CONTRATISTA,
+      usuario_id: 7,
+      usuario_rol: 'PROVEEDOR',
+    };
+    // Cuerpo del customerror del CRUD (utils_oas): debe llegar al cliente tal cual.
+    const errorDelCrud = {
+      Success: false,
+      Status: '500',
+      Message: 'Error service InternalServerError: estado no registrado',
+      Data: null,
+    };
+    const crud = nock(CRUD)
+      .get('/contratos-generales/42')
+      .reply(200, { Status: '200', Data: { ...contrato, numero_contrato: 'R-1' } })
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(EN_FIRMA_CONTRATISTA))
+      .post('/estados-contrato/', { ...firma, contrato_general_id: { id: 42 } })
+      .reply(201, { Status: '201', Data: { id: 10, actual: true } })
+      .get('/estados-contrato/')
+      .query((q) => q.order === 'asc')
+      .reply(200, {
+        Status: '200',
+        Data: [EN_REVISION_CONTRAPARTES, 6801, 6808, EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA].map(
+          (estado_interno_parametro_id) => ({ estado_interno_parametro_id }),
+        ),
+      })
+      .post('/estados-contrato/', (cuerpo) => cuerpo.estado_interno_parametro_id === MINUTA_APROBADA)
+      .reply(500, errorDelCrud)
+      // Antes de reintentar, el MID revisa que el primer intento no haya quedado registrado.
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(FIRMADO_CONTRATISTA))
+      .post('/estados-contrato/', (cuerpo) => cuerpo.estado_interno_parametro_id === MINUTA_APROBADA)
+      .reply(500, errorDelCrud);
+    tokenConRoles([firma.usuario_rol]);
+
+    const res = await request(app.getHttpServer())
+      .post(RUTA)
+      .set('Authorization', TOKEN)
+      .send(firma)
+      .expect(500);
+
+    expect(res.body).toEqual(errorDelCrud);
     expect(crud.isDone()).toBe(true);
   });
 

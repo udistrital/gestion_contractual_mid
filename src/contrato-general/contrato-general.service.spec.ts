@@ -8,22 +8,21 @@ import { ParametroBase } from '../interfaces/responses.interface';
 import { SERVICIOS_EXTERNOS } from '../services/servicios.module';
 
 jest.mock('axios');
-// conf.ts importa 'src/environments/environment' y jest no resuelve la ruta absoluta 'src/'
-// Los estados nuevos de IDEXUD aún no existen en Parámetros (id 0): se simulan sus ids.
+// conf.ts importa 'src/environments/environment' y jest no resuelve la ruta absoluta 'src/'.
+// Los estados que Parámetros aún no crea están en 0; con ids simulados la máquina de estados
+// tiene las filas de Rectoría que los usan, entre ellas el cierre automático (C17).
 jest.mock(
   'src/environments/environment',
   () => {
-    const real = jest.requireActual('../environments/environment').environment;
+    const { environment } = jest.requireActual('../environments/environment');
     return {
       environment: {
-        ...real,
+        ...environment,
         ESTADOS_INTERNOS: {
-          ...real.ESTADOS_INTERNOS,
-          EN_REVISION_PROYECTO: 99001,
-          APROBADO_PROYECTO: 99002,
-          EN_REVISION_ABOGADO: 99003,
-          AJUSTE_DOCUMENTOS: 99004,
-          EN_REVISION_FINANCIERA: 99005,
+          ...environment.ESTADOS_INTERNOS,
+          ENVIADO_SIN_APROBACION: 99998,
+          EN_REVISION_CONTRAPARTES: 99997,
+          MINUTA_APROBADA: 99996,
         },
       },
     };
@@ -48,11 +47,19 @@ function crearParametrosIndexados(): Map<number, Map<number, ParametroBase>> {
   return new Map([
     [112, crearMapa([[6540, 'Prestación de servicios']])],
     [120, crearMapa([[5, 'Persona natural']])],
+    [
+      122,
+      new Map([
+        [6634, { Id: 6634, Nombre: 'Peso Colombiano', Descripcion: '', CodigoAbreviacion: 'COP' }],
+        [6635, { Id: 6635, Nombre: 'Dólar Estadounidense', Descripcion: '', CodigoAbreviacion: 'USD' }],
+      ]),
+    ],
     [123, crearMapa([[301, 'Funcionamiento']])],
     [125, crearMapa([[300, 'Propios']])],
     [127, crearMapa([[302, 'Transferencia']])],
     [132, crearMapa([[10, 'Natural']])],
     [137, crearMapa([[1, 'Por suscribir']])],
+    [146, crearMapa([[6818, '01 - Rectoría'], [6819, '02 - IDEXUD']])],
     // Vigencias (tipo 121): el Nombre es el año.
     [
       121,
@@ -430,37 +437,29 @@ describe('ContratoGeneralService', () => {
   describe('registrarEstado', () => {
     const SUSCRITO = 6774;
     const POR_SUSCRIBIR = 6773;
-    const {
-      BORRADOR,
-      FIRMADO_CONTRATISTA,
-      EN_REVISION_PROYECTO,
-      APROBADO_PROYECTO,
-      EN_REVISION_ABOGADO,
-      AJUSTE_DOCUMENTOS,
-    } = {
+    const { BORRADOR, EN_REVISION_JEFE, APROBADO_JEFE, EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA } = {
       BORRADOR: 6799,
+      EN_REVISION_JEFE: 6800,
+      APROBADO_JEFE: 6809,
+      EN_FIRMA_CONTRATISTA: 6802,
       FIRMADO_CONTRATISTA: 6804,
-      EN_REVISION_PROYECTO: 99001,
-      APROBADO_PROYECTO: 99002,
-      EN_REVISION_ABOGADO: 99003,
-      AJUSTE_DOCUMENTOS: 99004,
     };
-    // El Responsable del proyecto envía al abogado(a) y el contrato pasa a SUSCRITO.
+    // IDEXUD: el contratista firma y el contrato queda en SUSCRITO.
     const cambio = {
       estado_parametro_id: SUSCRITO,
-      estado_interno_parametro_id: EN_REVISION_ABOGADO,
+      estado_interno_parametro_id: FIRMADO_CONTRATISTA,
       usuario_id: 7,
-      usuario_rol: 'RESPONSABLE_PROYECTO_IDEXUD',
+      usuario_rol: 'PROVEEDOR',
     };
     const contrato = (extra: Record<string, unknown> = {}) => ({
       data: {
         Data: { id: 42, unidad_ejecutora_id: 6819, vigencia_id: 9001, numero_contrato: null, ...extra },
       },
     });
-    // El MID lee el contrato y su estado interno actual (por defecto FIRMADO_CONTRATISTA).
+    // El MID lee el contrato y su estado interno actual (por defecto EN_FIRMA_CONTRATISTA).
     const responder = (
       extra: Record<string, unknown> = {},
-      actual: number | null = FIRMADO_CONTRATISTA,
+      actual: number | null = EN_FIRMA_CONTRATISTA,
     ) =>
       crudGetMock.mockImplementation(async (url: string) =>
         url === 'estados-contrato/'
@@ -478,7 +477,7 @@ describe('ContratoGeneralService', () => {
     const sinValidarFlujo = () =>
       jest
         .spyOn(service as any, 'validarTransicion')
-        .mockResolvedValue(undefined);
+        .mockReturnValue(undefined);
     const errorCrud = (status: number) =>
       Object.assign(new Error(String(status)), {
         isAxiosError: true,
@@ -494,13 +493,14 @@ describe('ContratoGeneralService', () => {
     });
 
     it('un estado que no es SUSCRITO solo se registra', async () => {
-      // E4 de IDEXUD: el Responsable del proyecto aprueba la minuta.
+      // E4 de IDEXUD: el jefe aprueba.
       const aprobar = {
         ...cambio,
         estado_parametro_id: POR_SUSCRIBIR,
-        estado_interno_parametro_id: APROBADO_PROYECTO,
+        estado_interno_parametro_id: APROBADO_JEFE,
+        usuario_rol: 'JEFE_CONTRATACION_IDEXUD',
       };
-      responder({}, EN_REVISION_PROYECTO);
+      responder({}, EN_REVISION_JEFE);
 
       const resultado = await service.registrarEstado(42, aprobar);
 
@@ -679,7 +679,7 @@ describe('ContratoGeneralService', () => {
       });
 
       it('409 si el estado actual no permite ese destino (el contrato cambió antes)', async () => {
-        responder({}, BORRADOR);
+        responder({}, EN_REVISION_JEFE);
         await rechazo(409, 'estado actual del contrato no permite');
       });
 
@@ -721,41 +721,280 @@ describe('ContratoGeneralService', () => {
         await rechazo(409, 'estado actual');
       });
 
-      it('IDEXUD: el ajuste de documentos vuelve a POR SUSCRIBIR y conserva el número (E10, E11)', async () => {
-        responder({ numero_contrato: 'ID-1' }, EN_REVISION_ABOGADO);
+      it('acepta el paso automático encadenado por quien firma (E12 de IDEXUD)', async () => {
+        responder({ numero_contrato: 'ID-1' }, 6804);
         await service.registrarEstado(42, {
-          estado_parametro_id: POR_SUSCRIBIR,
-          estado_interno_parametro_id: AJUSTE_DOCUMENTOS,
-          usuario_id: 7,
-          usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD',
-        });
-
-        responder({ numero_contrato: 'ID-1' }, AJUSTE_DOCUMENTOS);
-        const resultado = await service.registrarEstado(42, cambio);
-
-        expect(resultado.numero_contrato).toBe('ID-1');
-        expect(crudPutMock).not.toHaveBeenCalled();
-        expect(crudPostMock).toHaveBeenCalledTimes(2);
-      });
-
-      it('la última firma de Rectoría no pasa sola a FIRMAS_COMPLETAS: la registra el abogado(a)', async () => {
-        const firmasCompletas = {
           estado_parametro_id: SUSCRITO,
-          estado_interno_parametro_id: 6817,
+          estado_interno_parametro_id: 6801,
           usuario_id: 7,
           usuario_rol: 'PROVEEDOR',
-        };
-        responder({ unidad_ejecutora_id: 6818, numero_contrato: 'R-1' }, 6802);
-        await rechazo(409, 'estado actual', firmasCompletas);
-
-        responder({ unidad_ejecutora_id: 6818, numero_contrato: 'R-1' }, 6804);
-        await rechazo(403, 'PROVEEDOR', firmasCompletas);
-
-        await service.registrarEstado(42, {
-          ...firmasCompletas,
-          usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
         });
         expect(crudPostMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('Rectoría tras una firma: lee el historial y solo la parte que no ha firmado lo toma (C15, C16)', async () => {
+        // Estados internos del contrato, del más antiguo al actual.
+        const historial = (...ids: number[]) =>
+          crudGetMock.mockImplementation(async (url: string, opciones: any) =>
+            url !== 'estados-contrato/'
+              ? contrato({ unidad_ejecutora_id: 6818, numero_contrato: 'R-1' })
+              : opciones.params.query.includes('actual:true')
+                ? { data: { Data: [{ estado_interno_parametro_id: ids[ids.length - 1], actual: true }] } }
+                : { data: { Data: ids.map((id) => ({ estado_interno_parametro_id: id })) } },
+          );
+        const ordenadorToma = {
+          estado_parametro_id: SUSCRITO,
+          estado_interno_parametro_id: 6801,
+          usuario_id: 7,
+          usuario_rol: 'ORDENADOR_DEL_GASTO',
+        };
+
+        // El abogado(a) ya no registra FIRMAS_COMPLETAS tras la firma del contratista.
+        historial(6802, 6804);
+        await rechazo(409, 'estado actual', {
+          ...ordenadorToma,
+          estado_interno_parametro_id: 6817,
+          usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+        });
+
+        // Firmó el contratista y el ordenador no: el ordenador lo toma (C16).
+        await service.registrarEstado(42, ordenadorToma);
+        expect(crudGetMock).toHaveBeenCalledWith('estados-contrato/', {
+          params: {
+            query: 'contrato_general_id.id:42,activo:true',
+            sortby: 'fecha_creacion,id',
+            order: 'asc',
+            limit: 0,
+          },
+        });
+        expect(crudPostMock).toHaveBeenCalledTimes(1);
+
+        // El ordenador ya firmó en la ronda: no puede tomarlo de nuevo. Con las dos firmas y
+        // sin cierre (falló C17), el MID completa el cierre y responde 409.
+        crudPostMock.mockClear();
+        historial(6801, 6808, 6802, 6804);
+        const error = await service.registrarEstado(42, ordenadorToma).catch((e) => e);
+        expect(error.getStatus()).toBe(409);
+        expect(error.getResponse().Message).toContain('se completó su aprobación');
+        expect(crudPostMock).toHaveBeenCalledTimes(1);
+        expect(crudPostMock.mock.calls[0][1].estado_interno_parametro_id).toBe(99996);
+      });
+    });
+
+    describe('cierre automático de Rectoría tras la segunda firma (C17)', () => {
+      const RECTORIA = 6818;
+      const CONTRAPARTES = 99997;
+      const MINUTA_APROBADA = 99996;
+      const EN_FIRMA_ORDENADOR = 6801;
+      const FIRMADO_ORDENADOR = 6808;
+      const EN_FIRMA_CONTRATISTA = 6802;
+      const FIRMADO_CONTRATISTA = 6804;
+      const firmaDelContratista = {
+        estado_parametro_id: SUSCRITO,
+        estado_interno_parametro_id: FIRMADO_CONTRATISTA,
+        usuario_id: 7,
+        usuario_rol: 'PROVEEDOR',
+      };
+      // Estados internos del contrato en el CRUD, del más antiguo al actual: cada POST
+      // agrega el suyo. `fallas` hace fallar los primeros intentos de escribir el cierre con
+      // el error `status` del CRUD; con `seGuarda`, el intento fallido sí queda registrado
+      // (se pierde la respuesta).
+      let estados: number[];
+      const crud = (ids: number[], fallas = 0, seGuarda = false, status = 500) => {
+        estados = [...ids];
+        crudGetMock.mockImplementation(async (url: string, opciones: any) =>
+          url !== 'estados-contrato/'
+            ? contrato({ unidad_ejecutora_id: RECTORIA, numero_contrato: 'R-1' })
+            : opciones.params.query.includes('actual:true')
+              ? {
+                  data: {
+                    Data: [
+                      {
+                        id: estados.length,
+                        estado_interno_parametro_id: estados[estados.length - 1],
+                        actual: true,
+                        usuario_id: 7,
+                        usuario_rol: 'PROVEEDOR',
+                      },
+                    ],
+                  },
+                }
+              : { data: { Data: estados.map((id) => ({ estado_interno_parametro_id: id })) } },
+        );
+        crudPostMock.mockImplementation(async (_url: string, cuerpo: any) => {
+          const esCierre = cuerpo.estado_interno_parametro_id === MINUTA_APROBADA;
+          if (esCierre && fallas > 0) {
+            fallas--;
+            if (seGuarda) estados.push(cuerpo.estado_interno_parametro_id);
+            throw errorCrud(status);
+          }
+          estados.push(cuerpo.estado_interno_parametro_id);
+          return { data: { Data: { id: estados.length } } };
+        });
+      };
+      const escritos = () =>
+        crudPostMock.mock.calls.map(([, cuerpo]) => cuerpo.estado_interno_parametro_id);
+      const ordenadorYaFirmo = [CONTRAPARTES, EN_FIRMA_ORDENADOR, FIRMADO_ORDENADOR, EN_FIRMA_CONTRATISTA];
+
+      it('la segunda firma registra también MINUTA_APROBADA, a nombre de quien firmó', async () => {
+        crud(ordenadorYaFirmo);
+
+        const resultado = await service.registrarEstado(42, firmaDelContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA]);
+        expect(crudPostMock).toHaveBeenLastCalledWith('estados-contrato/', {
+          estado_parametro_id: SUSCRITO,
+          estado_interno_parametro_id: MINUTA_APROBADA,
+          usuario_id: 7,
+          usuario_rol: 'PROVEEDOR',
+          contrato_general_id: { id: 42 },
+        });
+        expect(resultado).toEqual({
+          estado: { id: 5 },
+          numero_contrato: 'R-1',
+          cierre: { estado_interno_parametro_id: MINUTA_APROBADA, estado_parametro_id: SUSCRITO },
+        });
+      });
+
+      it('la primera firma no cierra: lee el historial y responde sin cierre', async () => {
+        crud([CONTRAPARTES, EN_FIRMA_CONTRATISTA]);
+
+        const resultado = await service.registrarEstado(42, firmaDelContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA]);
+        expect(resultado).not.toHaveProperty('cierre');
+      });
+
+      it('fuera de las firmas de Rectoría no lee el historial', async () => {
+        crud([CONTRAPARTES]);
+
+        await service.registrarEstado(42, {
+          ...firmaDelContratista,
+          estado_interno_parametro_id: EN_FIRMA_CONTRATISTA,
+        });
+
+        expect(escritos()).toEqual([EN_FIRMA_CONTRATISTA]);
+        expect(crudGetMock).not.toHaveBeenCalledWith(
+          'estados-contrato/',
+          expect.objectContaining({ params: expect.objectContaining({ order: 'asc' }) }),
+        );
+      });
+
+      it('si el cierre falla una vez, lo reintenta', async () => {
+        crud(ordenadorYaFirmo, 1);
+
+        const resultado = await service.registrarEstado(42, firmaDelContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA, MINUTA_APROBADA]);
+        expect(estados.slice(-2)).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA]);
+        expect(resultado).toHaveProperty('cierre');
+      });
+
+      it('si el primer intento sí quedó registrado (se perdió la respuesta), no lo registra dos veces', async () => {
+        crud(ordenadorYaFirmo, 1, true);
+
+        const resultado = await service.registrarEstado(42, firmaDelContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA]);
+        expect(estados.filter((id) => id === MINUTA_APROBADA)).toHaveLength(1);
+        expect(resultado).toHaveProperty('cierre');
+      });
+
+      it('si el cierre falla dos veces propaga el error del CRUD sin cambiarlo; la firma ya quedó registrada', async () => {
+        crud(ordenadorYaFirmo, 2);
+
+        const error = await service.registrarEstado(42, firmaDelContratista).catch((e) => e);
+
+        // Status y cuerpo del customerror del CRUD, como en el resto de escrituras.
+        expect(error).toBeInstanceOf(HttpException);
+        expect(error.getStatus()).toBe(500);
+        expect(error.getResponse()).toEqual({ Status: '500', Message: 'error' });
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA, MINUTA_APROBADA]);
+        expect(estados[estados.length - 1]).toBe(FIRMADO_CONTRATISTA);
+      });
+
+      it('un rechazo 4xx del CRUD al cierre no se reintenta y se propaga sin cambiarlo', async () => {
+        crud(ordenadorYaFirmo, 1, false, 400);
+
+        const error = await service.registrarEstado(42, firmaDelContratista).catch((e) => e);
+
+        expect(error.getStatus()).toBe(400);
+        expect(error.getResponse()).toEqual({ Status: '400', Message: 'error' });
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA]);
+      });
+
+      it('ningún cliente registra MINUTA_APROBADA: lo registra el MID, a nombre de quien firmó', async () => {
+        crud([...ordenadorYaFirmo, FIRMADO_CONTRATISTA]);
+
+        const error = await service
+          .registrarEstado(42, {
+            ...firmaDelContratista,
+            estado_interno_parametro_id: MINUTA_APROBADA,
+            usuario_id: 9,
+            usuario_rol: 'ORDENADOR_DEL_GASTO',
+          })
+          .catch((e) => e);
+
+        expect(error.getStatus()).toBe(409);
+        expect(escritos()).toEqual([MINUTA_APROBADA]);
+        expect(crudPostMock).toHaveBeenLastCalledWith(
+          'estados-contrato/',
+          expect.objectContaining({ usuario_id: 7, usuario_rol: 'PROVEEDOR' }),
+        );
+      });
+
+      describe('segunda firma registrada sin el cierre (falló C17)', () => {
+        const conDosFirmas = [...ordenadorYaFirmo, FIRMADO_CONTRATISTA];
+
+        it('al repetir la firma, registra solo el cierre y responde como una firma exitosa', async () => {
+          crud(conDosFirmas);
+
+          const resultado = await service.registrarEstado(42, firmaDelContratista);
+
+          expect(escritos()).toEqual([MINUTA_APROBADA]);
+          expect(estados.slice(-2)).toEqual([FIRMADO_CONTRATISTA, MINUTA_APROBADA]);
+          expect(resultado).toEqual({
+            estado: expect.objectContaining({ id: estados.length, estado_interno_parametro_id: MINUTA_APROBADA }),
+            numero_contrato: 'R-1',
+            cierre: { estado_interno_parametro_id: MINUTA_APROBADA, estado_parametro_id: SUSCRITO },
+          });
+        });
+
+        it('con otra solicitud, registra el cierre y responde 409 con el motivo', async () => {
+          crud(conDosFirmas);
+
+          const error = await service
+            .registrarEstado(42, {
+              estado_parametro_id: SUSCRITO,
+              estado_interno_parametro_id: EN_FIRMA_ORDENADOR,
+              usuario_id: 9,
+              usuario_rol: 'ORDENADOR_DEL_GASTO',
+            })
+            .catch((e) => e);
+
+          expect(error.getStatus()).toBe(409);
+          expect(error.getResponse().Message).toContain('Minuta aprobada');
+          expect(escritos()).toEqual([MINUTA_APROBADA]);
+        });
+
+        it('si el cierre vuelve a fallar, propaga el error del CRUD y no registra otra firma', async () => {
+          crud(conDosFirmas, 2);
+
+          const error = await service.registrarEstado(42, firmaDelContratista).catch((e) => e);
+
+          expect(error.getStatus()).toBe(500);
+          expect(error.getResponse()).toEqual({ Status: '500', Message: 'error' });
+          expect(escritos()).toEqual([MINUTA_APROBADA, MINUTA_APROBADA]);
+          expect(estados[estados.length - 1]).toBe(FIRMADO_CONTRATISTA);
+        });
+
+        it('con una sola firma en la ronda no hace nada distinto (la firma sigue su curso)', async () => {
+          crud([CONTRAPARTES, EN_FIRMA_CONTRATISTA]);
+
+          await service.registrarEstado(42, firmaDelContratista);
+
+          expect(escritos()).toEqual([FIRMADO_CONTRATISTA]);
+        });
       });
     });
   });
@@ -822,7 +1061,7 @@ describe('ContratoGeneralService', () => {
         query: 'activo:true',
         // Nombres de Go: el CRUD en Beego busca cada campo así.
         fields:
-          'Id,VigenciaId,TipoContratoId,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,UnidadEjecutoraId,FechaCreacion,FechaModificacion',
+          'Id,NumeroContrato,ConsecutivoElaboracion,VigenciaId,UnidadEjecutoraId,TipoContratoId,TipoMonedaId,ValorPesos,ValorContratoMe,ProveedorNumeroDocumento,TipoPersonaId,ClaseProveedorId,FechaCreacion,FechaModificacion',
         include: 'estados',
         limit: 10,
         offset: 0,
@@ -966,6 +1205,139 @@ describe('ContratoGeneralService', () => {
           clase_contratista: 42,
           nombre: 'Proveedor',
         },
+      });
+    });
+    it('getAll incluye número/consecutivo, unidad ejecutora, valor, moneda y la aprobación más reciente en YYYY-MM-DD (#426)', async () => {
+      responder([
+        {
+          Id: 205,
+          NumeroContrato: 'REC-001',
+          ConsecutivoElaboracion: '15',
+          VigenciaId: 9001,
+          UnidadEjecutoraId: 6818,
+          TipoContratoId: 6540,
+          TipoMonedaId: 6635,
+          ValorPesos: null,
+          ValorContratoMe: 12500,
+          ProveedorNumeroDocumento: '123',
+          TipoPersonaId: 10,
+          ClaseProveedorId: 5,
+          FechaCreacion: '2026-02-01T10:00:00Z',
+          FechaModificacion: '2026-02-02T10:00:00Z',
+          estados: [
+            {
+              id: 10,
+              contrato_general_id: { id: 205 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 6809,
+              fecha_evento: '2026-02-05T00:00:00Z',
+              fecha_creacion: '2026-02-05T01:36:00Z',
+              actual: false,
+            },
+            {
+              id: 11,
+              contrato_general_id: { id: 205 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 6809,
+              fecha_evento: '2026-02-10T00:00:00Z',
+              fecha_creacion: '2026-02-10T17:20:00Z',
+              actual: false,
+            },
+            {
+              id: 12,
+              contrato_general_id: { id: 205 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 6801,
+              actual: true,
+            },
+          ],
+        },
+      ]);
+
+      const result = await service.getAll({});
+
+      expect(result.Data[0]).toMatchObject({
+        id: 205,
+        numero_contrato: 'REC-001',
+        consecutivo_elaboracion: '15',
+        vigencia: '2026',
+        unidad_ejecutora_id: 6818,
+        tipo_contrato_id: 'Prestación de servicios',
+        tipo_moneda_id: 'Dólar Estadounidense',
+        tipo_moneda_codigo: 'USD',
+        valor_contrato_me: 12500,
+        fecha_creacion: '2026-02-01T10:00:00Z',
+        fecha_aprobado: '2026-02-10',
+      });
+    });
+
+    it('usa tipo_persona de proveedores_mid cuando tipo_persona_id no está en Parámetros 132 (#426)', async () => {
+      const contratosMock = [
+        {
+          Id: 301,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          ProveedorNumeroDocumento: '1032365185',
+          TipoPersonaId: 6711,
+          estados: [{ id: 20, contrato_general_id: { id: 301 }, estado_parametro_id: 1, actual: true }],
+        },
+        {
+          Id: 302,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          ProveedorNumeroDocumento: '900123456',
+          TipoPersonaId: 6712,
+          estados: [{ id: 21, contrato_general_id: { id: 302 }, estado_parametro_id: 1, actual: true }],
+        },
+      ];
+      mockedAxios.get = jest.fn((url: string, config?: any) => {
+        if (url.includes('contratistas?id=1032365185')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              Data: {
+                proveedor: {
+                  nombre_completo_proveedor: 'JUAN PABLO MORENO RICO',
+                  tipo_persona: 'NATURAL',
+                },
+              },
+            },
+          });
+        }
+        if (url.includes('contratistas?id=900123456')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              Data: {
+                proveedor: {
+                  nombre_completo_proveedor: 'EMPRESA DEMO SAS',
+                  tipo_persona: { valor: 'JURIDICA' },
+                },
+              },
+            },
+          });
+        }
+        return Promise.resolve({
+          status: 200,
+          data:
+            url.includes('parametro')
+              ? vigenciasCrud.data
+              : { Data: contratosMock, Metadata: { total: 2 } },
+        });
+      }) as any;
+
+      const resAll = await service.getAll({});
+      expect(resAll.Data[0].contratista.tipo_persona_id).toBe('Persona Natural');
+      expect(resAll.Data[1].contratista.tipo_persona_id).toBe('Persona Jurídica');
+
+      const resWithIds = await service.getAllWithIds({});
+      expect(resWithIds.Data[0].contratista).toMatchObject({
+        tipo_persona_id: 6711,
+        tipo_persona: 'Persona Natural',
+      });
+      expect(resWithIds.Data[1].contratista).toMatchObject({
+        tipo_persona_id: 6712,
+        tipo_persona: 'Persona Jurídica',
       });
     });
   });

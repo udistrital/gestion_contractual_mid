@@ -28,7 +28,13 @@ import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 import { aQueryCrud } from '../utils/query-crud.utils';
 import { environment } from 'src/environments/environment';
 import { RegistrarEstadoContratoDto } from './dto/registrar-estado.dto';
-import { validarCambioEstado } from './maquina-estados';
+import {
+  cierreTrasFirma,
+  puedeCerrarseTrasFirma,
+  requiereHistorial,
+  TransicionEstado,
+  validarCambioEstado,
+} from './maquina-estados';
 
 // Tipo de parámetro de las vigencias: el Nombre de cada parámetro es el año.
 const TIPO_PARAMETRO_VIGENCIA = 121;
@@ -44,18 +50,25 @@ const CAMPOS_FILTRO_CONTRATO: Record<string, string> = {
   'contratista.tipo_persona_id': 'tipo_persona_id',
 };
 
+const ESTADO_INTERNO_APROBADO_JEFE = 6809;
+
 // Campos que se piden al CRUD para el listado, con el nombre del campo en Go
-// (el CRUD los busca así). Son los que pedía el MID al CRUD en NestJS:
-// vigencia, tipo_contrato_id y contratista, más id y fechas; estados llega con
-// include. Así la respuesta sigue igual de liviana.
+// (el CRUD los busca así). Incluye los datos que muestra la tabla de consulta
+// (número/consecutivo, unidad ejecutora, valor, tipo, contratista y fechas);
+// estados llega con include.
 const CAMPOS_LISTADO = [
   'Id',
+  'NumeroContrato',
+  'ConsecutivoElaboracion',
   'VigenciaId',
+  'UnidadEjecutoraId',
   'TipoContratoId',
+  'TipoMonedaId',
+  'ValorPesos',
+  'ValorContratoMe',
   'ProveedorNumeroDocumento',
   'TipoPersonaId',
   'ClaseProveedorId',
-  'UnidadEjecutoraId',
   'FechaCreacion',
   'FechaModificacion',
 ].join(',');
@@ -163,9 +176,15 @@ export class ContratoGeneralService {
             const newKey = key.replace('_id', '');
 
             if (parametrosMap && parametrosMap.has(contratoRaw[key])) {
-              contratoTransformado[ids ? newKey : key] = parametrosMap.get(
-                contratoRaw[key],
-              )?.Nombre;
+              const parametro = parametrosMap.get(contratoRaw[key]);
+              contratoTransformado[ids ? newKey : key] = parametro?.Nombre;
+              if (
+                key === 'tipo_moneda_id' &&
+                parametro?.CodigoAbreviacion?.trim()
+              ) {
+                contratoTransformado.tipo_moneda_codigo =
+                  parametro.CodigoAbreviacion.trim().toUpperCase();
+              }
             }
           }
         });
@@ -191,16 +210,17 @@ export class ContratoGeneralService {
           const tipoPersonaMap = cacheParametros.get(
             this.parameterMap.tipo_persona_id,
           );
-          if (
-            tipoPersonaMap &&
-            contratoTransformado.contratista.tipo_persona_id != null
-          ) {
-            ids
-              ? contratoTransformado.contratista.tipo_persona
-              : (contratoTransformado.contratista.tipo_persona_id =
-                  tipoPersonaMap.get(
-                    contratoTransformado.contratista.tipo_persona_id,
-                  )?.Nombre ?? contratoTransformado.contratista.tipo_persona_id);
+          const tipoPersonaIdRaw =
+            contratoTransformado.contratista.tipo_persona_id;
+          if (tipoPersonaMap && tipoPersonaIdRaw != null) {
+            const nombreParam = tipoPersonaMap.get(tipoPersonaIdRaw)?.Nombre;
+            if (ids) {
+              contratoTransformado.contratista.tipo_persona =
+                nombreParam ?? tipoPersonaIdRaw;
+            } else {
+              contratoTransformado.contratista.tipo_persona_id =
+                nombreParam ?? tipoPersonaIdRaw;
+            }
           }
         }
 
@@ -209,9 +229,17 @@ export class ContratoGeneralService {
           contratoRaw.contratista?.numero_documento ?? 'Desconocido';
 
         if (numeroDocumento !== 'Desconocido') {
-          const contratistaNombre =
-            await this.consultarProveedor(numeroDocumento);
-          contratoTransformado.contratista.nombre = contratistaNombre;
+          const proveedor = await this.consultarProveedor(numeroDocumento);
+          contratoTransformado.contratista.nombre = proveedor.nombre;
+
+          if (proveedor.tipoPersona) {
+            const claveTipo = ids ? 'tipo_persona' : 'tipo_persona_id';
+            const valorActual = contratoTransformado.contratista[claveTipo];
+            if (valorActual == null || typeof valorActual === 'number') {
+              contratoTransformado.contratista[claveTipo] =
+                proveedor.tipoPersona;
+            }
+          }
         }
 
         return contratoTransformado;
@@ -235,21 +263,34 @@ export class ContratoGeneralService {
           if (contratoRaw[key] != null) {
             const parametrosMap = cacheParametros.get(tipoParametroId);
             if (parametrosMap && parametrosMap.has(contratoRaw[key])) {
+              const parametro = parametrosMap.get(contratoRaw[key]);
               contratoTransformado[key] = contratoRaw[key];
-              contratoTransformado[key.replace('_id', '')] = parametrosMap.get(
-                contratoRaw[key],
-              )?.Nombre;
+              contratoTransformado[key.replace('_id', '')] = parametro?.Nombre;
+              if (
+                key === 'tipo_moneda_id' &&
+                parametro?.CodigoAbreviacion?.trim()
+              ) {
+                contratoTransformado.tipo_moneda_codigo =
+                  parametro.CodigoAbreviacion.trim().toUpperCase();
+              }
             }
           }
         });
 
-        ['vigencia', 'fecha_creacion', 'fecha_modificacion'].forEach(
-          (campo) => {
-            if (contratoRaw[campo] !== undefined) {
-              contratoTransformado[campo] = contratoRaw[campo];
-            }
-          },
-        );
+        [
+          'numero_contrato',
+          'consecutivo_elaboracion',
+          'vigencia',
+          'valor_pesos',
+          'valor_contrato_me',
+          'fecha_creacion',
+          'fecha_modificacion',
+          'fecha_aprobado',
+        ].forEach((campo) => {
+          if (contratoRaw[campo] !== undefined) {
+            contratoTransformado[campo] = contratoRaw[campo];
+          }
+        });
 
         if (contratoRaw.estados) {
           contratoTransformado.estados = {
@@ -337,8 +378,17 @@ export class ContratoGeneralService {
           const numeroDocumento =
             contratoRaw.contratista.numero_documento ?? 'Desconocido';
           if (numeroDocumento !== 'Desconocido') {
-            contratoTransformado.contratista.nombre =
-              await this.consultarProveedor(numeroDocumento);
+            const proveedor = await this.consultarProveedor(numeroDocumento);
+            contratoTransformado.contratista.nombre = proveedor.nombre;
+            if (
+              proveedor.tipoPersona &&
+              (contratoTransformado.contratista.tipo_persona == null ||
+                typeof contratoTransformado.contratista.tipo_persona ===
+                  'number')
+            ) {
+              contratoTransformado.contratista.tipo_persona =
+                proveedor.tipoPersona;
+            }
           } else {
             contratoTransformado.contratista.nombre = null;
           }
@@ -583,9 +633,24 @@ export class ContratoGeneralService {
       fecha_modificacion: contrato.fecha_modificacion,
     };
 
-    const actual = (Array.isArray(estados) ? estados : []).find(
-      (estado) => estado?.actual,
-    );
+    if (contrato.numero_contrato !== undefined) {
+      resultado.numero_contrato = contrato.numero_contrato;
+    }
+    if (contrato.consecutivo_elaboracion !== undefined) {
+      resultado.consecutivo_elaboracion = contrato.consecutivo_elaboracion;
+    }
+    if (contrato.tipo_moneda_id !== undefined) {
+      resultado.tipo_moneda_id = contrato.tipo_moneda_id;
+    }
+    if (contrato.valor_pesos !== undefined) {
+      resultado.valor_pesos = contrato.valor_pesos;
+    }
+    if (contrato.valor_contrato_me !== undefined) {
+      resultado.valor_contrato_me = contrato.valor_contrato_me;
+    }
+
+    const listaEstados = Array.isArray(estados) ? estados : [];
+    const actual = listaEstados.find((estado) => estado?.actual);
     if (actual) {
       // El CRUD entrega la llave foránea como el objeto del contrato.
       resultado.estados = {
@@ -593,6 +658,14 @@ export class ContratoGeneralService {
         contrato_general_id:
           actual.contrato_general_id?.id ?? actual.contrato_general_id,
       };
+    }
+
+    const estadoAprobado = this.seleccionarAprobacionMasReciente(listaEstados);
+    const fechaAprobado = this.extraerFechaSoloDia(
+      estadoAprobado?.fecha_evento ?? estadoAprobado?.fecha_creacion,
+    );
+    if (fechaAprobado) {
+      resultado.fecha_aprobado = fechaAprobado;
     }
 
     if (
@@ -607,6 +680,43 @@ export class ContratoGeneralService {
     }
 
     return resultado;
+  }
+
+  private seleccionarAprobacionMasReciente(listaEstados: any[]): any | undefined {
+    const aprobaciones = listaEstados.filter(
+      (estado) =>
+        Number(estado?.estado_interno_parametro_id) ===
+        ESTADO_INTERNO_APROBADO_JEFE,
+    );
+    if (aprobaciones.length === 0) {
+      return undefined;
+    }
+
+    const marcaTiempo = (estado: any): number => {
+      const ms = Date.parse(estado?.fecha_creacion ?? estado?.fecha_evento ?? '');
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+
+    return aprobaciones.reduce((reciente, candidato) => {
+      const tCandidato = marcaTiempo(candidato);
+      const tReciente = marcaTiempo(reciente);
+      if (tCandidato !== tReciente) {
+        return tCandidato > tReciente ? candidato : reciente;
+      }
+      return Number(candidato?.id ?? 0) >= Number(reciente?.id ?? 0)
+        ? candidato
+        : reciente;
+    });
+  }
+
+  // Devuelve YYYY-MM-DD para evitar que fechas medianoche UTC se corran un día en UTC-5.
+  private extraerFechaSoloDia(valor: unknown): string | null {
+    const texto = valor != null ? String(valor).trim() : '';
+    if (!texto) {
+      return null;
+    }
+    const coincidencia = texto.match(/^(\d{4}-\d{2}-\d{2})/);
+    return coincidencia ? coincidencia[1] : texto;
   }
 
   // Año de cada vigencia por el Id de su parámetro, tomado del caché de
@@ -666,17 +776,48 @@ export class ContratoGeneralService {
     };
   }
 
-  private async consultarProveedor(id: number): Promise<string | null> {
+  private formatearTipoPersonaProveedor(raw: any): string | null {
+    const texto =
+      typeof raw === 'string'
+        ? raw.trim()
+        : typeof raw?.valor === 'string'
+          ? raw.valor.trim()
+          : '';
+    if (!texto) {
+      return null;
+    }
+
+    const normalizado = texto
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase();
+
+    if (normalizado === 'NATURAL' || normalizado === 'PERSONA NATURAL') {
+      return 'Persona Natural';
+    }
+    if (normalizado === 'JURIDICA' || normalizado === 'PERSONA JURIDICA') {
+      return 'Persona Jurídica';
+    }
+    return texto;
+  }
+
+  private async consultarProveedor(
+    id: number,
+  ): Promise<{ nombre: string | null; tipoPersona: string | null }> {
     try {
       const data = validarRespuesta(
         await this.proveedoresMid.get<ContratoResponse>(
           `contratistas?id=${id}`,
         ),
       );
-      return data.Data.proveedor.nombre_completo_proveedor;
+      const proveedor = data?.Data?.proveedor;
+      return {
+        nombre: proveedor?.nombre_completo_proveedor ?? null,
+        tipoPersona: this.formatearTipoPersonaProveedor(proveedor?.tipo_persona),
+      };
     } catch (error) {
       console.error('Error en consultarProveedor:', error);
-      return null;
+      return { nombre: null, tipoPersona: null };
     }
   }
 
@@ -829,9 +970,27 @@ export class ContratoGeneralService {
   // a mitad encuentra el número y no genera otro.
   async registrarEstado(id: number, cambio: RegistrarEstadoContratoDto) {
     const contrato = await this.leerContratoCrud(id);
+    const unidad = Number(contrato.unidad_ejecutora_id);
+    const registroActual = await this.leerEstadoActual(contrato.id);
+    const actual = registroActual
+      ? Number(registroActual.estado_interno_parametro_id)
+      : null;
+    // Desde FIRMADO_ORDENADOR o FIRMADO_CONTRATISTA (Rectoría) la transición depende de
+    // quién firmó en la ronda (C15–C17): solo entonces se lee el historial.
+    const historial = requiereHistorial(unidad, actual)
+      ? await this.leerHistorialEstadosInternos(contrato.id)
+      : undefined;
+    // Segunda firma registrada sin el cierre (falló C17): se completa antes de validar.
+    const reintento = await this.completarCierrePendiente(
+      contrato,
+      cambio,
+      registroActual,
+      historial,
+    );
+    if (reintento) return reintento;
     // Antes de asignar el número o escribir: la transición debe figurar en la
     // máquina de estados de la unidad ejecutora del contrato (#428).
-    await this.validarTransicion(contrato, cambio);
+    this.validarTransicion(contrato, cambio, actual, historial);
     let numeroContrato: string | null = contrato.numero_contrato || null;
 
     if (
@@ -847,7 +1006,153 @@ export class ContratoGeneralService {
         contrato_general_id: { id },
       }),
     );
-    return { estado: data?.Data ?? null, numero_contrato: numeroContrato };
+    const cierre = await this.registrarCierreTrasFirma(contrato, cambio);
+    return {
+      estado: data?.Data ?? null,
+      numero_contrato: numeroContrato,
+      ...(cierre && { cierre }),
+    };
+  }
+
+  /**
+   * C17 de Rectoría: si con la firma recién registrada la ronda tiene las dos firmas, el
+   * MID registra el cierre (MINUTA_APROBADA) en la misma solicitud, a nombre de quien
+   * firmó. Devuelve el estado del cierre, o `null` si falta una firma.
+   */
+  private async registrarCierreTrasFirma(
+    contrato: any,
+    cambio: RegistrarEstadoContratoDto,
+  ): Promise<{
+    estado_interno_parametro_id: number;
+    estado_parametro_id: number;
+  } | null> {
+    const unidad = Number(contrato.unidad_ejecutora_id);
+    const firma = cambio.estado_interno_parametro_id;
+    if (!puedeCerrarseTrasFirma(unidad, firma)) return null;
+
+    const historial = await this.leerHistorialEstadosInternos(contrato.id);
+    // El historial ya trae la firma recién registrada; se asegura por si llega sin ella.
+    const conFirma =
+      historial[historial.length - 1] === firma ? historial : [...historial, firma];
+    const transicion = cierreTrasFirma(unidad, firma, conFirma);
+    if (!transicion) return null;
+
+    await this.escribirCierre(contrato.id, transicion, cambio);
+    return {
+      estado_interno_parametro_id: transicion.destino,
+      estado_parametro_id: transicion.estadoGeneral,
+    };
+  }
+
+  /**
+   * C17 de Rectoría pendiente: el contrato quedó en la segunda firma (FIRMADO_ORDENADOR o
+   * FIRMADO_CONTRATISTA con las dos firmas de la ronda) porque falló el registro del cierre.
+   * Desde ese estado la tabla no permite ningún otro cambio, así que el MID registra ahora
+   * el cierre, a nombre de quien firmó:
+   * - si la solicitud repite esa firma (el reintento del mismo botón), responde como una firma
+   *   exitosa, con el cierre;
+   * - con cualquier otra solicitud, responde 409 indicando que el contrato quedó aprobado.
+   * Devuelve `null` si el contrato no tiene un cierre pendiente.
+   */
+  private async completarCierrePendiente(
+    contrato: any,
+    cambio: RegistrarEstadoContratoDto,
+    registro: any | null,
+    historial: number[] | undefined,
+  ): Promise<any | null> {
+    const unidad = Number(contrato.unidad_ejecutora_id);
+    const actual = registro
+      ? Number(registro.estado_interno_parametro_id)
+      : null;
+    if (!historial || !puedeCerrarseTrasFirma(unidad, actual)) return null;
+    const transicion = cierreTrasFirma(unidad, actual, historial);
+    if (!transicion) return null;
+
+    this.logger.warn(
+      `El contrato ${contrato.id} tenía las dos firmas sin el cierre (MINUTA_APROBADA); se registra ahora`,
+    );
+    await this.escribirCierre(contrato.id, transicion, {
+      usuario_id: Number(registro.usuario_id),
+      usuario_rol: registro.usuario_rol,
+    });
+    const cierre = {
+      estado_interno_parametro_id: transicion.destino,
+      estado_parametro_id: transicion.estadoGeneral,
+    };
+
+    const repiteLaFirma =
+      cambio.estado_interno_parametro_id === actual &&
+      cambio.usuario_rol === registro.usuario_rol;
+    if (repiteLaFirma) {
+      return {
+        estado: await this.leerEstadoActual(contrato.id),
+        numero_contrato: contrato.numero_contrato || null,
+        cierre,
+      };
+    }
+    throw new HttpException(
+      {
+        Success: false,
+        Status: HttpStatus.CONFLICT,
+        Message:
+          'El contrato ya tenía las dos firmas: se completó su aprobación (Minuta aprobada). ' +
+          'Actualice la consulta.',
+        Data: null,
+      },
+      HttpStatus.CONFLICT,
+    );
+  }
+
+  /**
+   * Escribe el cierre. Si el CRUD no respondió o respondió 5xx, lo intenta una vez más,
+   * salvo que el primer intento sí haya quedado registrado (se perdió la respuesta). El
+   * error que no se reintenta, o el del reintento, se propaga tal como lo envió el CRUD
+   * (status y cuerpo de su customerror), igual que en el resto de escrituras.
+   */
+  private async escribirCierre(
+    contratoId: number,
+    transicion: TransicionEstado,
+    cambio: Pick<RegistrarEstadoContratoDto, 'usuario_id' | 'usuario_rol'>,
+  ): Promise<void> {
+    const escribir = () =>
+      this.escribirCrud(() =>
+        this.gestionContractualCrud.post(`${RECURSOS_CRUD.estadoContrato}/`, {
+          estado_parametro_id: transicion.estadoGeneral,
+          estado_interno_parametro_id: transicion.destino,
+          usuario_id: cambio.usuario_id,
+          usuario_rol: cambio.usuario_rol,
+          contrato_general_id: { id: contratoId },
+        }),
+      );
+    try {
+      await escribir();
+      return;
+    } catch (error) {
+      const rechazoDelCrud =
+        error instanceof HttpException && error.getStatus() < 500;
+      if (rechazoDelCrud) throw this.cierreNoRegistrado(contratoId, error);
+      this.logger.warn(
+        `No se registró el cierre automático del contrato ${contratoId}; se reintenta: ` +
+          `${error?.message}`,
+      );
+    }
+    try {
+      if ((await this.leerEstadoInternoActual(contratoId)) === transicion.destino) {
+        return;
+      }
+      await escribir();
+    } catch (error) {
+      throw this.cierreNoRegistrado(contratoId, error);
+    }
+  }
+
+  /** Deja en el log el contrato sin cierre y devuelve el mismo error, sin cambiarlo. */
+  private cierreNoRegistrado(contratoId: number, error: any): any {
+    this.logger.error(
+      `El contrato ${contratoId} quedó con las dos firmas sin el cierre automático ` +
+        `(MINUTA_APROBADA): ${error?.message}`,
+    );
+    return error;
   }
 
   /**
@@ -857,18 +1162,20 @@ export class ContratoGeneralService {
    * está autorizado. El controlador ya comprobó que el rol es del usuario según
    * su token.
    */
-  private async validarTransicion(
+  private validarTransicion(
     contrato: any,
     cambio: RegistrarEstadoContratoDto,
-  ): Promise<void> {
+    actual: number | null,
+    historial: number[] | undefined,
+  ): void {
     const unidad = Number(contrato.unidad_ejecutora_id);
-    const actual = await this.leerEstadoInternoActual(contrato.id);
     const validacion = validarCambioEstado(
       unidad,
       actual,
       cambio.estado_interno_parametro_id,
       cambio.estado_parametro_id,
       cambio.usuario_rol,
+      historial,
     );
     // Sin strictNullChecks, `in` es lo que estrecha la unión.
     if (!('motivo' in validacion)) return;
@@ -901,6 +1208,12 @@ export class ContratoGeneralService {
 
   /** Estado interno actual del contrato, o `null` si aún no tiene estados. */
   private async leerEstadoInternoActual(id: number): Promise<number | null> {
+    const actual = await this.leerEstadoActual(id);
+    return actual ? Number(actual.estado_interno_parametro_id) : null;
+  }
+
+  /** Registro del estado actual del contrato (con quién lo registró), o `null`. */
+  private async leerEstadoActual(id: number): Promise<any | null> {
     const data = await this.escribirCrud(() =>
       this.gestionContractualCrud.get(`${RECURSOS_CRUD.estadoContrato}/`, {
         params: {
@@ -912,8 +1225,25 @@ export class ContratoGeneralService {
       }),
     );
     const estados: any[] = Array.isArray(data?.Data) ? data.Data : [];
-    const actual = estados.find((e) => e?.estado_interno_parametro_id);
-    return actual ? Number(actual.estado_interno_parametro_id) : null;
+    return estados.find((e) => e?.estado_interno_parametro_id) ?? null;
+  }
+
+  /** Estados internos del contrato, del más antiguo al más reciente. */
+  private async leerHistorialEstadosInternos(id: number): Promise<number[]> {
+    const data = await this.escribirCrud(() =>
+      this.gestionContractualCrud.get(`${RECURSOS_CRUD.estadoContrato}/`, {
+        params: {
+          query: `contrato_general_id.id:${id},activo:true`,
+          sortby: 'fecha_creacion,id',
+          order: 'asc',
+          limit: 0,
+        },
+      }),
+    );
+    const estados: any[] = Array.isArray(data?.Data) ? data.Data : [];
+    return estados
+      .map((e) => Number(e?.estado_interno_parametro_id))
+      .filter((id) => Number.isInteger(id) && id > 0);
   }
 
   private async leerContratoCrud(id: number): Promise<any> {

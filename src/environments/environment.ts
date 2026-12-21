@@ -11,22 +11,17 @@ export const environment = {
     EN_REVISION_JEFE: 6800,
     APROBADO_JEFE: 6809,
     // Rectoría: el jefe no da su visto bueno y el contrato continúa (#437). No es una aprobación.
-    // TODO(#437): reemplazar por el id del parámetro cuando Parámetros lo cree (nombre propuesto)
-    SIN_APROBACION_JEFE: 0,
-    EN_REVISION_ORDENADOR: 6821, // IDEXUD
-    REVISADO_ORDENADOR: 6822, // IDEXUD. APROBADO_ORDENADOR en los diagramas de estados
+    ENVIADO_SIN_APROBACION: 6821,
+    // Rectoría: ordenador y contratista firman en paralelo; cada uno toma el contrato para firma.
+    EN_REVISION_CONTRAPARTES: 8471,
+    // Rectoría: fin de la máquina cuando firman las dos partes (C17).
+    MINUTA_APROBADA: 6817,
+    EN_REVISION_ORDENADOR: 0, // IDEXUD
+    REVISADO_ORDENADOR: 0, // IDEXUD. APROBADO_ORDENADOR en los diagramas de estados
     EN_FIRMA_ORDENADOR: 6801,
     FIRMADO_ORDENADOR: 6808,
     EN_FIRMA_CONTRATISTA: 6802,
     FIRMADO_CONTRATISTA: 6804,
-    // TODO(#411): reemplazar por el id del parámetro cuando Parámetros lo cree (nombre propuesto)
-    AJUSTE_CONTRATISTA: 0,
-    // IDEXUD (matriz E1–E18). TODO: reemplazar por el id de cada parámetro cuando Parámetros los cree
-    EN_REVISION_PROYECTO: 0,
-    APROBADO_PROYECTO: 0,
-    EN_REVISION_ABOGADO: 0,
-    AJUSTE_DOCUMENTOS: 0,
-    EN_REVISION_FINANCIERA: 0,
     FIRMAS_COMPLETAS: 6817,
     RECHAZADO: 6803,
     DECLINADO: 6807,
