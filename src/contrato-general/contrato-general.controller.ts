@@ -10,6 +10,7 @@ import {
   Post,
   Put,
   Body,
+  Headers,
   Req,
   Optional,
   ParseBoolPipe,
@@ -451,7 +452,9 @@ export class ContratoGeneralController {
     description:
       'Antes de escribir valida el cambio con la máquina de estados de la unidad ejecutora del contrato: ' +
       'desde su estado interno actual debe existir una transición hacia estado_interno_parametro_id, ' +
-      'con ese estado_parametro_id y autorizada para usuario_rol.',
+      'con ese estado_parametro_id y autorizada para usuario_rol. ' +
+      'En Rectoría, si la firma completa las dos de la ronda, registra además el cierre ' +
+      '(MINUTA_APROBADA, C17), que ningún cliente puede registrar.',
   })
   @ApiQuery({
     name: 'contrato_id',
@@ -466,7 +469,12 @@ export class ContratoGeneralController {
     },
   })
   @ApiBody({ type: RegistrarEstadoContratoDto })
-  @ApiResponse({ status: 201, description: 'Estado registrado; Data = { estado, numero_contrato }' })
+  @ApiResponse({
+    status: 201,
+    description:
+      'Estado registrado; Data = { estado, numero_contrato } y, si el MID registró el cierre ' +
+      'tras la segunda firma, cierre = { estado_interno_parametro_id, estado_parametro_id }',
+  })
   @ApiResponse({
     status: 400,
     description:
@@ -491,8 +499,36 @@ export class ContratoGeneralController {
     @Query('contrato_id', ContratoIdPipe) contratoId: number,
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
     body: RegistrarEstadoContratoDto,
+    @Headers('authorization') authorization?: string,
   ): Promise<StandardResponse<any>> {
     try {
+      if (!this.autorizacionUnidadService) {
+        throw new HttpException(
+          {
+            Success: false,
+            Status: HttpStatus.INTERNAL_SERVER_ERROR,
+            Message: 'Servicio de autorización de unidad no disponible',
+            Data: null,
+          },
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      // El rol del cuerpo debe ser uno de los roles del usuario según su token.
+      const roles =
+        await this.autorizacionUnidadService.obtenerRolesUsuario(authorization);
+      if (!roles.includes(body.usuario_rol)) {
+        throw new HttpException(
+          {
+            Success: false,
+            Status: HttpStatus.FORBIDDEN,
+            Message: `El rol ${body.usuario_rol} no está asignado a su usuario`,
+            Data: null,
+          },
+          HttpStatus.FORBIDDEN,
+        );
+      }
+
       const result = await this.contratoGeneralService.registrarEstado(
         contratoId,
         body,
