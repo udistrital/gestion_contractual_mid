@@ -80,13 +80,13 @@ describe('Capa de servicios (ServicioHttpBase)', () => {
         OrdenadorSupervisorMidService,
         'ORDENADOR_SUPERVISOR_MID_SERVICE',
         'http://mid.test',
-        '/contratistas',
+        '/v1/contratistas',
       ],
       [
         OrdenadorSupervisorMidService,
         'ORDENADOR_SUPERVISOR_MID_SERVICE',
         'http://mid.test/',
-        '/contratistas',
+        '/v1/contratistas',
       ],
       [
         ProveedoresMidService,
