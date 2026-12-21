@@ -23,6 +23,12 @@ jest.mock(
           ENVIADO_SIN_APROBACION: 99998,
           EN_REVISION_CONTRAPARTES: 99997,
           MINUTA_APROBADA: 99996,
+          // IDEXUD (matriz v5): estados nuevos aún sin id en Parámetros.
+          EN_REVISION_SUPERVISOR: 99001,
+          APROBADO_SUPERVISOR: 99002,
+          EN_REVISION_ABOGADO: 99003,
+          APROBADO_ABOGADO: 99004,
+          FIRMADO_JEFE: 99005,
         },
       },
     };
@@ -437,17 +443,17 @@ describe('ContratoGeneralService', () => {
   describe('registrarEstado', () => {
     const SUSCRITO = 6774;
     const POR_SUSCRIBIR = 6773;
-    const { BORRADOR, EN_REVISION_JEFE, APROBADO_JEFE, EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA } = {
+    const { BORRADOR, EN_REVISION_JEFE, EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA, EN_REVISION_SUPERVISOR } = {
       BORRADOR: 6799,
       EN_REVISION_JEFE: 6800,
-      APROBADO_JEFE: 6809,
       EN_FIRMA_CONTRATISTA: 6802,
       FIRMADO_CONTRATISTA: 6804,
+      EN_REVISION_SUPERVISOR: 99001,
     };
-    // IDEXUD: el contratista firma y el contrato queda en SUSCRITO.
+    // IDEXUD (E9): tras la firma del contratista pasa a revisión del supervisor en SUSCRITO.
     const cambio = {
       estado_parametro_id: SUSCRITO,
-      estado_interno_parametro_id: FIRMADO_CONTRATISTA,
+      estado_interno_parametro_id: EN_REVISION_SUPERVISOR,
       usuario_id: 7,
       usuario_rol: 'PROVEEDOR',
     };
@@ -456,10 +462,10 @@ describe('ContratoGeneralService', () => {
         Data: { id: 42, unidad_ejecutora_id: 6819, vigencia_id: 9001, numero_contrato: null, ...extra },
       },
     });
-    // El MID lee el contrato y su estado interno actual (por defecto EN_FIRMA_CONTRATISTA).
+    // El MID lee el contrato y su estado interno actual (por defecto FIRMADO_CONTRATISTA).
     const responder = (
       extra: Record<string, unknown> = {},
-      actual: number | null = EN_FIRMA_CONTRATISTA,
+      actual: number | null = FIRMADO_CONTRATISTA,
     ) =>
       crudGetMock.mockImplementation(async (url: string) =>
         url === 'estados-contrato/'
@@ -493,14 +499,14 @@ describe('ContratoGeneralService', () => {
     });
 
     it('un estado que no es SUSCRITO solo se registra', async () => {
-      // E4 de IDEXUD: el jefe aprueba.
+      // E7 de IDEXUD: el contratista firma y sigue en POR SUSCRIBIR.
       const aprobar = {
         ...cambio,
         estado_parametro_id: POR_SUSCRIBIR,
-        estado_interno_parametro_id: APROBADO_JEFE,
-        usuario_rol: 'JEFE_CONTRATACION_IDEXUD',
+        estado_interno_parametro_id: FIRMADO_CONTRATISTA,
+        usuario_rol: 'PROVEEDOR',
       };
-      responder({}, EN_REVISION_JEFE);
+      responder({}, EN_FIRMA_CONTRATISTA);
 
       const resultado = await service.registrarEstado(42, aprobar);
 
@@ -684,9 +690,11 @@ describe('ContratoGeneralService', () => {
       });
 
       it('403 si el rol no está autorizado para la transición', async () => {
-        responder();
+        responder({}, EN_FIRMA_CONTRATISTA);
         await rechazo(403, 'JEFE_CONTRATACION_RECTOR', {
           ...cambio,
+          estado_parametro_id: POR_SUSCRIBIR,
+          estado_interno_parametro_id: FIRMADO_CONTRATISTA,
           usuario_rol: 'JEFE_CONTRATACION_RECTOR',
         });
       });
@@ -721,11 +729,11 @@ describe('ContratoGeneralService', () => {
         await rechazo(409, 'estado actual');
       });
 
-      it('acepta el paso automático encadenado por quien firma (E12 de IDEXUD)', async () => {
+      it('acepta el paso automático encadenado por quien firma (E9 de IDEXUD)', async () => {
         responder({ numero_contrato: 'ID-1' }, 6804);
         await service.registrarEstado(42, {
           estado_parametro_id: SUSCRITO,
-          estado_interno_parametro_id: 6801,
+          estado_interno_parametro_id: EN_REVISION_SUPERVISOR,
           usuario_id: 7,
           usuario_rol: 'PROVEEDOR',
         });
