@@ -33,6 +33,7 @@ import {
   CodigoEstadoPoliza,
   esRolFijo,
   rolDelActor,
+  ESTADOS_AMPAROS_EDITABLES,
   ESTADOS_POLIZA_EDITABLES,
   EVENTOS_POLIZA,
   ROLES_REGISTRO_POLIZA,
@@ -43,6 +44,19 @@ import {
 } from './maquina-estados-poliza';
 
 const ENTIDAD_TIPO_POLIZA = 'poliza';
+
+/**
+ * Id de la póliza en un amparo: número, texto o `{ id }` (forma del CRUD). `null` si no
+ * tiene póliza o el valor no es un id válido (el CRUD responde por los valores inválidos).
+ */
+export function idDePoliza(valor: unknown): number | null {
+  const id = Number(
+    valor !== null && typeof valor === 'object' ? (valor as any).id : valor,
+  );
+  return valor !== null && valor !== undefined && Number.isInteger(id) && id > 0
+    ? id
+    : null;
+}
 
 /** Estado del contrato desde el que se registra la póliza (Rectoría termina la minuta ahí). */
 const ESTADO_CONTRATO_PARA_POLIZA =
@@ -600,6 +614,80 @@ export class EstadosPolizaService {
           t.acta === 'reemplazar' && estado.actual !== t.destino,
       })),
     });
+  }
+
+  // ------------------------------------------------- amparos (POST/PUT/DELETE)
+
+  /**
+   * Póliza a la que hoy pertenece el amparo guardado (`null` si no tiene). Si el amparo no
+   * existe responde `undefined`, para que la ruta siga y el CRUD responda su 404; si no se
+   * puede consultar, 502.
+   */
+  async polizaDelAmparo(amparoId: number): Promise<number | null | undefined> {
+    let data: any;
+    try {
+      data = await this.llamarCrud(
+        'consultar el amparo',
+        () =>
+          this.crud.get(`${RECURSOS_CRUD.amparoPoliza}/${amparoId}`, {
+            reintentos: true,
+          }),
+        [HttpStatus.NOT_FOUND],
+      );
+    } catch (error) {
+      if (
+        error instanceof HttpException &&
+        error.getStatus() === HttpStatus.NOT_FOUND
+      ) {
+        return undefined;
+      }
+      throw error;
+    }
+    if (!data?.Data?.id) return undefined;
+    return idDePoliza(data.Data.poliza_id);
+  }
+
+  /**
+   * 409 si alguna de las pólizas es de Rectoría y no está en POR_REGISTRAR_ACTA ni RECHAZADA:
+   * sus amparos no se crean, modifican ni desactivan. Consulta todas antes de responder, así
+   * un lote no escribe nada si una está bloqueada. Siguen como hoy las pólizas de unidades sin
+   * el flujo (IDEXUD), las de Rectoría sin estado y con el contrato fuera de MINUTA_APROBADA,
+   * y las que no existen o están inactivas (el CRUD responde lo que corresponda). Si no se
+   * puede consultar una póliza, su contrato o su estado: 502.
+   */
+  async exigirAmparosEditables(polizaIds: number[]): Promise<void> {
+    const bloqueadas: Array<{ poliza_id: number; estado: string }> = [];
+    for (const polizaId of [...new Set(polizaIds)]) {
+      const pc = await this.leerPolizaYContrato(polizaId).catch((error) => {
+        if (
+          error instanceof HttpException &&
+          error.getStatus() === HttpStatus.NOT_FOUND
+        ) {
+          return null;
+        }
+        throw error;
+      });
+      if (!pc || !tieneFlujoPoliza(pc.unidad)) continue;
+
+      const { actual } = await this.leerEstado(
+        pc,
+        leerIdsEstadoPoliza(this.config),
+      );
+      if (actual !== null && !ESTADOS_AMPAROS_EDITABLES.includes(actual)) {
+        bloqueadas.push({ poliza_id: polizaId, estado: actual });
+      }
+    }
+    if (bloqueadas.length === 0) return;
+
+    const detalle = bloqueadas
+      .map((b) => `la póliza ${b.poliza_id} está en ${b.estado}`)
+      .join('; ');
+    throw this.error(
+      HttpStatus.CONFLICT,
+      `No se pueden modificar los amparos: ${detalle}. Los amparos solo se modifican con la ` +
+        `póliza en ${ESTADOS_AMPAROS_EDITABLES.join(' o ')}`,
+      { polizas_bloqueadas: bloqueadas },
+    );
   }
 
   // ------------------------------------------------------------- validaciones

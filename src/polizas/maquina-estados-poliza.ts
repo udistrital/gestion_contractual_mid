@@ -170,6 +170,16 @@ export const ESTADOS_POLIZA_EDITABLES: ReadonlyArray<CodigoEstadoPoliza> = [
   'RECHAZADA',
 ];
 
+/**
+ * Estados en los que se crean, modifican o desactivan los amparos de la póliza. En
+ * REGISTRADA no: el acta cargada ya tiene los amparos (para cambiarlos se edita la póliza,
+ * que vuelve a POR_REGISTRAR_ACTA).
+ */
+export const ESTADOS_AMPAROS_EDITABLES: ReadonlyArray<CodigoEstadoPoliza> = [
+  'POR_REGISTRAR_ACTA',
+  'RECHAZADA',
+];
+
 /** Indica si la unidad ejecutora tiene el flujo del acta de póliza. */
 export function tieneFlujoPoliza(unidadEjecutora: number): boolean {
   return (TRANSICIONES_POLIZA[unidadEjecutora] ?? []).length > 0;

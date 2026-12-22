@@ -11,6 +11,7 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBody,
@@ -22,11 +23,25 @@ import {
 } from '@nestjs/swagger';
 import { PolizasService } from './polizas.service';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
+import { BloqueoAmparosPolizaGuard } from './bloqueo-amparos-poliza.guard';
 
 const RUTA_CRUD = RECURSOS_CRUD.amparoPoliza;
 
+// #447: POST, PUT y DELETE no escriben amparos de una póliza de Rectoría con el acta en curso.
+const RESPUESTA_POLIZA_BLOQUEADA = {
+  status: 409,
+  description:
+    'Una póliza afectada es de Rectoría y no está en POR_REGISTRAR_ACTA ni RECHAZADA (#447); no se escribe nada',
+};
+const RESPUESTA_SIN_ESTADO_POLIZA = {
+  status: 502,
+  description:
+    'No se pudo consultar el amparo, la póliza o su estado en gestion_contractual_crud; no se escribe nada',
+};
+
 @ApiTags('amparos-polizas')
 @Controller('amparos-polizas')
+@UseGuards(BloqueoAmparosPolizaGuard)
 export class AmparosPolizasController {
   private readonly logger = new Logger(AmparosPolizasController.name);
 
@@ -77,6 +92,8 @@ export class AmparosPolizasController {
   }
 
   @Post()
+  @ApiResponse(RESPUESTA_POLIZA_BLOQUEADA)
+  @ApiResponse(RESPUESTA_SIN_ESTADO_POLIZA)
   @ApiOperation({
     summary:
       'Crear amparos en lote (los registra uno por uno en gestion_contractual_crud)',
@@ -118,6 +135,8 @@ export class AmparosPolizasController {
   }
 
   @Put(':id')
+  @ApiResponse(RESPUESTA_POLIZA_BLOQUEADA)
+  @ApiResponse(RESPUESTA_SIN_ESTADO_POLIZA)
   @ApiOperation({
     summary:
       'Actualizar amparo o vincularlo a una póliza (reenvía a gestion_contractual_crud)',
@@ -157,6 +176,8 @@ export class AmparosPolizasController {
   }
 
   @Delete(':id')
+  @ApiResponse(RESPUESTA_POLIZA_BLOQUEADA)
+  @ApiResponse(RESPUESTA_SIN_ESTADO_POLIZA)
   @ApiOperation({
     summary:
       'Eliminar amparo, borrado lógico (reenvía a gestion_contractual_crud)',

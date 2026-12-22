@@ -7,6 +7,7 @@ import { AutorizacionUnidadService } from '../contrato-general/autorizacion-unid
 import { EstadosPolizaController } from './estados-poliza.controller';
 import { EstadosPolizaService } from './estados-poliza.service';
 import { SupervisorPrincipalService } from './supervisor-principal.service';
+import { BloqueoAmparosPolizaGuard } from './bloqueo-amparos-poliza.guard';
 
 @Module({
   imports: [ServiciosModule],
@@ -20,6 +21,7 @@ import { SupervisorPrincipalService } from './supervisor-principal.service';
     EstadosPolizaService,
     AutorizacionUnidadService,
     SupervisorPrincipalService,
+    BloqueoAmparosPolizaGuard,
   ],
 })
 export class PolizasModule {}
