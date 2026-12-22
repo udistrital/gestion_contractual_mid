@@ -1045,31 +1045,111 @@
         ]
       },
       "post": {
+        "description": "Valida el token, que usuario_rol sea del usuario y pueda registrar pólizas, que la unidad ejecutora del contrato tenga el flujo y esté autorizada, y que el contrato esté en MINUTA_APROBADA (6817). Crea la póliza en gestion_contractual_crud y registra REGISTRADA; si el estado no se registra, desactiva la póliza (borrado lógico) y responde 502.",
         "operationId": "PolizasController_crear",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <token de WSO2>: de él se leen los roles del usuario",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
-          "description": "Mismo body que POST /polizas del CRUD (CrearPolizaDto)",
+          "description": "Campos de la póliza del CRUD (CrearPolizaDto) más usuario_id y usuario_rol, que también se guardan en la póliza",
           "content": {
             "application/json": {
               "schema": {
-                "type": "string"
+                "type": "object",
+                "required": [
+                  "contrato_general_id",
+                  "usuario_id",
+                  "usuario_rol"
+                ],
+                "properties": {
+                  "contrato_general_id": {
+                    "type": "integer",
+                    "example": 42
+                  },
+                  "numero_poliza": {
+                    "type": "string",
+                    "example": "12-44-101012345"
+                  },
+                  "entidad_aseguradora_id": {
+                    "type": "integer",
+                    "example": 9
+                  },
+                  "descripcion": {
+                    "type": "string"
+                  },
+                  "fecha_inicio": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "fecha_fin": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "fecha_expedicion": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "fecha_aprobacion": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "usuario_id": {
+                    "type": "integer",
+                    "example": 7
+                  },
+                  "usuario_rol": {
+                    "type": "string",
+                    "example": "ABOGADO_CONTRATACION_RECTOR"
+                  }
+                }
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "Póliza creada"
+            "description": "Póliza creada en REGISTRADA (Data.estado)"
           },
           "400": {
-            "description": "Body inválido (CRUD)"
+            "description": "Cuerpo inválido (MID o CRUD)"
+          },
+          "401": {
+            "description": "Token ausente, inválido o expirado"
+          },
+          "403": {
+            "description": "Rol ajeno al usuario, rol no autorizado o unidad no autorizada"
           },
           "404": {
-            "description": "Contrato no encontrado (CRUD)"
+            "description": "El contrato no existe"
+          },
+          "422": {
+            "description": "Contrato fuera de MINUTA_APROBADA o unidad sin este flujo"
+          },
+          "500": {
+            "description": "Faltan las variables POLIZA_ESTADO_*_ID"
+          },
+          "502": {
+            "description": "Falla de gestion_contractual_crud (la póliza no queda registrada) o de la autenticación"
           }
         },
-        "summary": "Crear póliza (reenvía a gestion_contractual_crud)",
+        "summary": "Registra una póliza y su estado REGISTRADA (#447, Rectoría)",
         "tags": [
           "polizas"
         ]
@@ -1077,6 +1157,7 @@
     },
     "/polizas/{id}": {
       "put": {
+        "description": "Valida el token, que usuario_rol sea del usuario y pueda editar pólizas, y la unidad ejecutora del contrato. Responde 409 si la póliza está en EN_REVISION_JEFE. Las pólizas sin estado (anteriores al flujo) se pueden editar. No permite cambiar el contrato.",
         "operationId": "PolizasController_actualizar",
         "parameters": [
           {
@@ -1087,15 +1168,52 @@
             "schema": {
               "type": "number"
             }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <token de WSO2>: de él se leen los roles del usuario",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "required": true,
-          "description": "Mismo body que PUT /polizas/:id del CRUD (parcial)",
+          "description": "Mismo body que PUT /polizas/:id del CRUD (parcial) más usuario_rol (obligatorio) y usuario_id",
           "content": {
             "application/json": {
               "schema": {
-                "type": "string"
+                "type": "object",
+                "required": [
+                  "usuario_rol"
+                ],
+                "properties": {
+                  "numero_poliza": {
+                    "type": "string"
+                  },
+                  "fecha_aprobacion": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "usuario_id": {
+                    "type": "integer",
+                    "example": 7
+                  },
+                  "usuario_rol": {
+                    "type": "string",
+                    "example": "ABOGADO_CONTRATACION_RECTOR"
+                  }
+                }
               }
             }
           }
@@ -1105,13 +1223,31 @@
             "description": "Póliza actualizada"
           },
           "400": {
-            "description": "id no entero o body inválido"
+            "description": "id no entero, cuerpo inválido o cambio de contrato"
+          },
+          "401": {
+            "description": "Token ausente, inválido o expirado"
+          },
+          "403": {
+            "description": "Rol ajeno al usuario, rol no autorizado o unidad no autorizada"
           },
           "404": {
-            "description": "Póliza no encontrada (CRUD)"
+            "description": "Póliza no encontrada"
+          },
+          "409": {
+            "description": "La póliza está en revisión del jefe"
+          },
+          "422": {
+            "description": "Unidad sin este flujo"
+          },
+          "500": {
+            "description": "Faltan las variables POLIZA_ESTADO_*_ID"
+          },
+          "502": {
+            "description": "Falla de gestion_contractual_crud o de la autenticación"
           }
         },
-        "summary": "Actualizar póliza (reenvía a gestion_contractual_crud)",
+        "summary": "Actualiza una póliza que no esté en revisión (#447)",
         "tags": [
           "polizas"
         ]
@@ -1280,6 +1416,147 @@
         "summary": "Eliminar amparo, borrado lógico (reenvía a gestion_contractual_crud)",
         "tags": [
           "amparos-polizas"
+        ]
+      }
+    },
+    "/polizas/estados": {
+      "get": {
+        "description": "Una póliza sin estados (registrada antes del flujo) responde 200 con estado null, historial vacío y sin acciones. Las acciones dependen de los roles del token y de la unidad ejecutora del contrato; un usuario sin unidad autorizada no recibe acciones.",
+        "operationId": "EstadosPolizaController_consultar",
+        "parameters": [
+          {
+            "name": "poliza_id",
+            "required": true,
+            "in": "query",
+            "description": "Id de la póliza",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "example": 12
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <token de WSO2>: de él se leen los roles del usuario",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Estados de la póliza"
+          },
+          "400": {
+            "description": "poliza_id inválido"
+          },
+          "401": {
+            "description": "Token ausente, inválido o expirado"
+          },
+          "404": {
+            "description": "La póliza no existe o está inactiva"
+          },
+          "500": {
+            "description": "Faltan las variables POLIZA_ESTADO_*_ID"
+          },
+          "502": {
+            "description": "Falla de gestion_contractual_crud o de la autenticación"
+          }
+        },
+        "summary": "Estado actual, historial y acciones permitidas de la póliza (#447)",
+        "tags": [
+          "polizas"
+        ]
+      },
+      "post": {
+        "description": "Eventos: enviar-a-jefe (abogado, desde REGISTRADA o DEVUELTA, con el acta firmada en documento) y devolver (jefe, desde EN_REVISION_JEFE, con motivo). registrar ocurre solo en POST /polizas. Al enviar al jefe registra el acta en documento_contrato (entidad_tipo poliza), luego el estado y por último desactiva las actas anteriores: la póliza nunca queda en revisión sin acta. Si no se pueden desactivar las anteriores, responde 201 y las lista en actas_sin_desactivar.",
+        "operationId": "EstadosPolizaController_registrar",
+        "parameters": [
+          {
+            "name": "poliza_id",
+            "required": true,
+            "in": "query",
+            "description": "Id de la póliza",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "example": 12
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <token de WSO2>: de él se leen los roles del usuario",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarEstadoPolizaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Evento registrado"
+          },
+          "400": {
+            "description": "Cuerpo inválido, evento no aceptado, sin motivo o sin documento"
+          },
+          "401": {
+            "description": "Token ausente, inválido o expirado"
+          },
+          "403": {
+            "description": "Rol ajeno al usuario, rol no autorizado o unidad no autorizada"
+          },
+          "404": {
+            "description": "La póliza no existe o está inactiva"
+          },
+          "409": {
+            "description": "El estado actual no permite el evento (no permitido o repetido)"
+          },
+          "422": {
+            "description": "La unidad ejecutora no tiene este flujo"
+          },
+          "500": {
+            "description": "Faltan POLIZA_ESTADO_*_ID o POLIZA_TIPO_DOCUMENTO_ACTA_ID"
+          },
+          "502": {
+            "description": "Falla de gestion_contractual_crud o de la autenticación"
+          }
+        },
+        "summary": "Registra un evento del acta de aprobación de póliza (#447, Rectoría)",
+        "tags": [
+          "polizas"
         ]
       }
     },
@@ -1659,6 +1936,65 @@
         "required": [
           "estado_parametro_id",
           "estado_interno_parametro_id",
+          "usuario_id",
+          "usuario_rol"
+        ]
+      },
+      "DocumentoActaPolizaDto": {
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "number",
+            "example": 170500,
+            "description": "Id del documento en el gestor documental"
+          },
+          "documento_enlace": {
+            "type": "string",
+            "example": "f3a1c2d4-…",
+            "description": "Enlace (uuid) del documento en el gestor documental"
+          }
+        },
+        "required": [
+          "documento_id",
+          "documento_enlace"
+        ]
+      },
+      "RegistrarEstadoPolizaDto": {
+        "type": "object",
+        "properties": {
+          "evento": {
+            "type": "string",
+            "enum": [
+              "enviar-a-jefe",
+              "devolver"
+            ],
+            "example": "enviar-a-jefe",
+            "description": "registrar no se acepta aquí: ocurre al crear la póliza (POST /polizas)"
+          },
+          "usuario_id": {
+            "type": "number",
+            "example": 7
+          },
+          "usuario_rol": {
+            "type": "string",
+            "example": "ABOGADO_CONTRATACION_RECTOR"
+          },
+          "motivo": {
+            "type": "string",
+            "description": "Obligatorio en devolver",
+            "maxLength": 250
+          },
+          "documento": {
+            "description": "Obligatorio en enviar-a-jefe: el acta firmada por el abogado",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DocumentoActaPolizaDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "evento",
           "usuario_id",
           "usuario_rol"
         ]

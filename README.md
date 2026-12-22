@@ -23,6 +23,10 @@ CARGUE_MASIVO_MID_SERVERLESS= [Endpoint cargue masivo]
 ORDENADOR_SUPERVISOR_MID_SERVICE= [Endpoint info ordenadores y supervisores]
 WSO2_OAUTH_SERVICE= [Opcional: endpoint OAuth2 WSO2 para /userinfo]
 AUTENTICACION_MID_SERVICE= [Opcional: endpoint autenticacion_mid para /v1/token/userRol]
+POLIZA_ESTADO_REGISTRADA_ID= [Id en Parámetros del estado REGISTRADA de la póliza]
+POLIZA_ESTADO_EN_REVISION_JEFE_ID= [Id en Parámetros del estado EN_REVISION_JEFE de la póliza]
+POLIZA_ESTADO_DEVUELTA_ID= [Id en Parámetros del estado DEVUELTA de la póliza]
+POLIZA_TIPO_DOCUMENTO_ACTA_ID= [Id en Parámetros del tipo de documento del acta de aprobación de póliza]
 
 ```
 **NOTA:** Las variables se asignan en una archivo privado .env.
@@ -110,8 +114,10 @@ Intermediario entre `gestion_contractual_mf` y `gestion_contractual_crud` para r
 | Método | Endpoint | Descripción |
 |--------|----------|-------------|
 | GET | `/polizas` | Consulta pólizas. Admite `query`, `limit`, `offset`, `sortBy`, `orderBy`, `fields`, `include` |
-| POST | `/polizas` | Crea una póliza |
-| PUT | `/polizas/:id` | Actualiza una póliza |
+| POST | `/polizas` | Crea una póliza y registra su estado `REGISTRADA` (flujo del acta, ver abajo) |
+| PUT | `/polizas/:id` | Actualiza una póliza que no esté en `EN_REVISION_JEFE` |
+| GET | `/polizas/estados?poliza_id=` | Estado actual, historial y acciones permitidas al usuario |
+| POST | `/polizas/estados?poliza_id=` | Registra `enviar-a-jefe` o `devolver` |
 | GET | `/amparos-polizas` | Consulta amparos. Admite los mismos parámetros que `/polizas` |
 | POST | `/amparos-polizas` | Crea amparos en lote (arreglo). `201`; si la creación es parcial el HTTP sigue siendo `201` y el body trae `Status: 206` |
 | PUT | `/amparos-polizas/:id` | Actualiza un amparo o lo vincula a una póliza (`poliza_id`) |
@@ -120,6 +126,23 @@ Intermediario entre `gestion_contractual_mf` y `gestion_contractual_crud` para r
 Depende de la variable de entorno `GESTION_CONTRACTUAL_CRUD_SERVICE`.
 
 Respuestas: las del CRUD (`200`, `201`, `400`, `404`, `500`), `400` si `:id` no es un entero (no se consulta el CRUD) y `500` si el CRUD no responde. Solo las consultas (GET) se reintentan (3 reintentos con backoff, únicamente ante fallas sin respuesta o `5xx`); las escrituras no se reintentan para no duplicar registros.
+
+#### Flujo del acta de aprobación de póliza (udistrital/argo_documentacion#447)
+
+Primera parte, solo Rectoría. La tabla está en `src/polizas/maquina-estados-poliza.ts`, separada de la de la minuta; aprobar, la revisión del supervisor y el regreso al contratista se agregan como filas nuevas.
+
+| Evento | Origen | Destino | Rol | Requiere |
+|--------|--------|---------|-----|----------|
+| `registrar` (solo en `POST /polizas`) | sin estado | `REGISTRADA` | `ABOGADO_CONTRATACION_RECTOR` | contrato en `MINUTA_APROBADA` (6817) |
+| `enviar-a-jefe` | `REGISTRADA`, `DEVUELTA` | `EN_REVISION_JEFE` | `ABOGADO_CONTRATACION_RECTOR` | `documento: { documento_id, documento_enlace }` |
+| `devolver` | `EN_REVISION_JEFE` | `DEVUELTA` | `JEFE_CONTRATACION_RECTOR` | `motivo` |
+
+- `POST /polizas`, `PUT /polizas/:id` y `/polizas/estados` exigen el encabezado `Authorization: Bearer <token>`; los roles se leen de WSO2 (`/userinfo`) y de `autenticacion_mid`. `usuario_rol` del body debe ser uno de los roles del usuario y `usuario_id` se guarda con cada estado y en el acta.
+- Los estados se guardan en `estado_poliza` (el actual es el último activo). Los ids de los estados y del tipo de documento del acta aún no existen en Parámetros: se leen de las variables `POLIZA_ESTADO_*_ID` y `POLIZA_TIPO_DOCUMENTO_ACTA_ID` de cada ambiente; si falta una, el flujo responde `500` con el nombre de la variable.
+- Si en `POST /polizas` no se registra `REGISTRADA`, la póliza se desactiva (borrado lógico) y se responde el error.
+- `enviar-a-jefe` registra el acta en `documento_contrato` (`entidad_tipo: poliza`), luego el estado y por último desactiva las actas anteriores; así la póliza nunca queda en revisión sin acta. Si falla el estado, se desactiva el acta nueva; si falla desactivar las anteriores, responde `201` con `actas_sin_desactivar`.
+- Las pólizas sin estado (anteriores al flujo) se consultan y editan, pero no tienen acciones.
+- Códigos: `400` cuerpo inválido, `401` token, `403` rol o unidad, `404` póliza o contrato inexistente, `409` transición no permitida o repetida (y `PUT` en revisión), `422` contrato fuera de 6817 o unidad sin el flujo, `500` configuración incompleta, `502` falla de un servicio externo.
 
 ## Estado CI
 
