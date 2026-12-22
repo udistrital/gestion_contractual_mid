@@ -36,6 +36,10 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
               // variables el MID no arranca.
               PARAMETROS_CRUD_SERVICE: 'http://parametros.test/v1/',
               ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test/',
+              // Ids ficticios de los estados de póliza (#447).
+              POLIZA_ESTADO_REGISTRADA_ID: '90001',
+              POLIZA_ESTADO_EN_REVISION_JEFE_ID: '90002',
+              POLIZA_ESTADO_DEVUELTA_ID: '90003',
             }),
           ],
         }),
@@ -89,55 +93,29 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
       expect(crud.isDone()).toBe(true);
     });
 
-    it('POST 201: envía el contrato como { id }', async () => {
-      const poliza = { contrato_general_id: 10, numero_poliza: 'P-1' };
-      const crud = nock(CRUD)
-        .post('/polizas', { ...poliza, contrato_general_id: { id: 10 } })
-        .reply(201, {
-          Success: true,
-          Status: '201',
-          Data: { id: 3, contrato_general_id: { id: 10 } },
-        });
+    // POST y PUT validan token, rol, unidad y estado (#447): sus casos están en
+    // estados-poliza.nock-e2e-spec.ts. Aquí solo se verifica que sin token no
+    // llegan al CRUD.
+    it('POST 401: sin token no llega al CRUD', async () => {
+      const crud = nock(CRUD).post(/.*/).reply(201, {});
 
-      const res = await request(app.getHttpServer())
+      await request(app.getHttpServer())
         .post('/polizas')
-        .send(poliza)
-        .expect(201);
+        .send({ contrato_general_id: 10, usuario_id: 7, usuario_rol: 'ABOGADO_CONTRATACION_RECTOR' })
+        .expect(401);
 
-      expect(res.body.Data).toEqual({ id: 3, contrato_general_id: 10 });
-      expect(res.body.Status).toBe(201);
-      expect(crud.isDone()).toBe(true);
+      expect(crud.isDone()).toBe(false);
     });
 
-    it('POST 400: propaga el error de validación del CRUD sin reintentar', async () => {
-      const error = {
-        Success: false,
-        Status: 400,
-        Message: 'contrato_general_id es requerido',
-        Data: 'contrato_general_id es requerido',
-      };
-      const crud = nock(CRUD).post('/polizas').times(1).reply(400, error);
+    it('PUT 401: sin token no llega al CRUD', async () => {
+      const crud = nock(CRUD).put(/.*/).reply(200, {});
 
-      const res = await request(app.getHttpServer())
-        .post('/polizas')
-        .send({})
-        .expect(400);
+      await request(app.getHttpServer())
+        .put('/polizas/9')
+        .send({ numero_poliza: 'X', usuario_rol: 'ABOGADO_CONTRATACION_RECTOR' })
+        .expect(401);
 
-      expect(res.body).toEqual(error);
-      expect(crud.isDone()).toBe(true);
-    });
-
-    it('PUT 404: propaga póliza no encontrada', async () => {
-      nock(CRUD)
-        .put('/polizas/999', { numero_poliza: 'X' })
-        .reply(404, { Success: false, Status: 404, Message: 'No encontrada' });
-
-      const res = await request(app.getHttpServer())
-        .put('/polizas/999')
-        .send({ numero_poliza: 'X' })
-        .expect(404);
-
-      expect(res.body.Message).toBe('No encontrada');
+      expect(crud.isDone()).toBe(false);
     });
 
     it('PUT 400: id no entero no llega al CRUD', async () => {
