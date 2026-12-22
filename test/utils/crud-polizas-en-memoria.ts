@@ -16,6 +16,8 @@ export interface FallaSimulada {
   status?: number;
   /** Veces que falla; por defecto todas. */
   veces?: number;
+  /** Llamadas que coinciden y se dejan pasar antes de fallar; por defecto 0. */
+  saltar?: number;
 }
 
 export interface RespuestaSimulada {
@@ -105,7 +107,9 @@ export class CrudPolizasEnMemoria {
     const falla = this.fallas.find(
       (f) => f.metodo === metodo && f.recurso === recurso && (f.veces ?? 1) > 0,
     );
-    if (falla) {
+    if (falla && (falla.saltar ?? 0) > 0) {
+      falla.saltar--;
+    } else if (falla) {
       if (falla.veces !== undefined) falla.veces--;
       const status = falla.status ?? 500;
       return {

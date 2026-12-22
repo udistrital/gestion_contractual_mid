@@ -1,18 +1,20 @@
 import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  ENTORNO_POLIZAS_PRUEBA,
+  ESTADOS_POLIZA_PRUEBA,
+  ROL_SUPERVISOR_PRUEBA,
+} from '../../test/utils/entorno-polizas';
+import {
   codigoEstadoPoliza,
+  exigirRolSupervisorPoliza,
   leerIdsEstadoPoliza,
+  leerRolSupervisorPoliza,
   leerTipoDocumentoActaPoliza,
+  VARIABLES_ESTADO_POLIZA,
 } from './configuracion-estados-poliza';
 
-// Ids ficticios: los estados aún no existen en Parámetros.
-const COMPLETA = {
-  POLIZA_ESTADO_REGISTRADA_ID: '90001',
-  POLIZA_ESTADO_EN_REVISION_JEFE_ID: '90002',
-  POLIZA_ESTADO_DEVUELTA_ID: '90003',
-  POLIZA_TIPO_DOCUMENTO_ACTA_ID: '90010',
-};
+const COMPLETA = ENTORNO_POLIZAS_PRUEBA;
 
 const config = (valores: Record<string, unknown>) =>
   ({ get: (clave: string) => valores[clave] }) as unknown as ConfigService;
@@ -28,17 +30,28 @@ function error500(fn: () => unknown): string {
   throw new Error('no lanzó');
 }
 
-describe('Configuración de los estados de la póliza (#447)', () => {
-  it('lee los ids de las variables de entorno', () => {
+describe('Configuración del flujo de pólizas (#447)', () => {
+  it('una variable por estado; DEVUELTA pasó a RECHAZADA', () => {
+    expect(Object.values(VARIABLES_ESTADO_POLIZA)).toEqual([
+      'POLIZA_ESTADO_POR_REGISTRAR_ACTA_ID',
+      'POLIZA_ESTADO_REGISTRADA_ID',
+      'POLIZA_ESTADO_EN_REVISION_JEFE_ID',
+      'POLIZA_ESTADO_ACTA_APROBADA_JEFE_ID',
+      'POLIZA_ESTADO_EN_REVISION_SUPERVISOR_ID',
+      'POLIZA_ESTADO_ACTA_APROBADA_SUPERVISOR_ID',
+      'POLIZA_ESTADO_RECHAZADA_ID',
+    ]);
+  });
+
+  it('lee los ids, el tipo del acta y el rol del supervisor', () => {
     const ids = leerIdsEstadoPoliza(config(COMPLETA));
-    expect(ids).toEqual({
-      REGISTRADA: 90001,
-      EN_REVISION_JEFE: 90002,
-      DEVUELTA: 90003,
-    });
-    expect(codigoEstadoPoliza(ids, 90002)).toBe('EN_REVISION_JEFE');
+    expect(ids).toEqual(ESTADOS_POLIZA_PRUEBA);
+    expect(codigoEstadoPoliza(ids, 90004)).toBe('EN_REVISION_SUPERVISOR');
     expect(codigoEstadoPoliza(ids, 6817)).toBeNull();
     expect(leerTipoDocumentoActaPoliza(config(COMPLETA))).toBe(90010);
+    expect(leerRolSupervisorPoliza(config(COMPLETA))).toBe(
+      ROL_SUPERVISOR_PRUEBA,
+    );
   });
 
   it('500 con el nombre de cada variable que falta', () => {
@@ -46,14 +59,27 @@ describe('Configuración de los estados de la póliza (#447)', () => {
       leerIdsEstadoPoliza(
         config({
           ...COMPLETA,
-          POLIZA_ESTADO_REGISTRADA_ID: undefined,
-          POLIZA_ESTADO_DEVUELTA_ID: '',
+          POLIZA_ESTADO_POR_REGISTRAR_ACTA_ID: undefined,
+          POLIZA_ESTADO_RECHAZADA_ID: '',
         }),
       ),
     );
-    expect(mensaje).toContain('POLIZA_ESTADO_REGISTRADA_ID');
-    expect(mensaje).toContain('POLIZA_ESTADO_DEVUELTA_ID');
+    expect(mensaje).toContain('POLIZA_ESTADO_POR_REGISTRAR_ACTA_ID');
+    expect(mensaje).toContain('POLIZA_ESTADO_RECHAZADA_ID');
     expect(mensaje).not.toContain('POLIZA_ESTADO_EN_REVISION_JEFE_ID');
+  });
+
+  it('la variable anterior de DEVUELTA ya no se usa', () => {
+    const mensaje = error500(() =>
+      leerIdsEstadoPoliza(
+        config({
+          ...COMPLETA,
+          POLIZA_ESTADO_RECHAZADA_ID: undefined,
+          POLIZA_ESTADO_DEVUELTA_ID: '90006',
+        }),
+      ),
+    );
+    expect(mensaje).toContain('POLIZA_ESTADO_RECHAZADA_ID');
   });
 
   it.each(['0', '-5', 'abc', '12.5', '0x10'])(
@@ -71,15 +97,23 @@ describe('Configuración de los estados de la póliza (#447)', () => {
   it('500 si dos estados comparten id', () => {
     const mensaje = error500(() =>
       leerIdsEstadoPoliza(
-        config({ ...COMPLETA, POLIZA_ESTADO_DEVUELTA_ID: '90001' }),
+        config({ ...COMPLETA, POLIZA_ESTADO_RECHAZADA_ID: '90001' }),
       ),
     );
     expect(mensaje).toContain('POLIZA_ESTADO_REGISTRADA_ID');
-    expect(mensaje).toContain('POLIZA_ESTADO_DEVUELTA_ID');
+    expect(mensaje).toContain('POLIZA_ESTADO_RECHAZADA_ID');
   });
 
   it('500 si falta el tipo de documento del acta', () => {
     const mensaje = error500(() => leerTipoDocumentoActaPoliza(config({})));
     expect(mensaje).toContain('POLIZA_TIPO_DOCUMENTO_ACTA_ID');
+  });
+
+  it('el rol del supervisor es opcional al leerlo y obligatorio al exigirlo', () => {
+    expect(
+      leerRolSupervisorPoliza(config({ POLIZA_ROL_SUPERVISOR: '  ' })),
+    ).toBeNull();
+    const mensaje = error500(() => exigirRolSupervisorPoliza(config({})));
+    expect(mensaje).toContain('POLIZA_ROL_SUPERVISOR');
   });
 });

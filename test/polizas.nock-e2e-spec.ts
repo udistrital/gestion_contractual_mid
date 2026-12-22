@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import request from 'supertest';
 import nock from 'nock';
 import { PolizasModule } from './../src/polizas/polizas.module';
+import { ENTORNO_POLIZAS_PRUEBA } from './utils/entorno-polizas';
 
 // e2e sin red real: controllers + service + axios reales, gestion_contractual_crud
 // simulado con nock. Verifica que el MID traduce rutas, filtros y cuerpos al
@@ -37,9 +38,7 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
               PARAMETROS_CRUD_SERVICE: 'http://parametros.test/v1/',
               ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test/',
               // Ids ficticios de los estados de póliza (#447).
-              POLIZA_ESTADO_REGISTRADA_ID: '90001',
-              POLIZA_ESTADO_EN_REVISION_JEFE_ID: '90002',
-              POLIZA_ESTADO_DEVUELTA_ID: '90003',
+              ...ENTORNO_POLIZAS_PRUEBA,
             }),
           ],
         }),
