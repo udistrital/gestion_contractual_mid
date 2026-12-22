@@ -109,11 +109,8 @@ export class PolizasService {
   }
 
   private mensajeDeError(error: unknown): string {
-    const respuesta =
-      error instanceof HttpException ? error.getResponse() : null;
-    return (
-      (respuesta as any)?.Message ?? (error as Error)?.message ?? String(error)
-    );
+    const respuesta = error instanceof HttpException ? error.getResponse() : null;
+    return (respuesta as any)?.Message ?? (error as Error)?.message ?? String(error);
   }
 
   actualizar(ruta: string, id: number, body: any): Promise<RespuestaCrud> {
@@ -198,4 +195,5 @@ export class PolizasService {
       );
     }
   }
+
 }
