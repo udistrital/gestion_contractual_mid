@@ -9,7 +9,11 @@ import {
 import { ParametroService } from 'src/parametro/parametro.service';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
 import { ProveedoresMidService } from '../services/proveedores-mid.service';
-import { validarRespuesta } from '../services/respuesta-servicio';
+import {
+  esNoAutorizado,
+  validarRespuesta,
+  validarRespuestaAutenticada,
+} from '../services/respuesta-servicio';
 
 interface ContratoResponse {
   Status: string;
@@ -210,7 +214,7 @@ export class VariablesClausulasService {
     doc: string,
   ): Promise<StandardResponse<variablesResponse>> {
     try {
-      const data = validarRespuesta(
+      const data = validarRespuestaAutenticada(
         await this.gestionContractualCrud.get<ContratoResponse>(
           `contratos-generales/${id}`,
         ),
@@ -272,6 +276,7 @@ export class VariablesClausulasService {
         Data: filteredResponse,
       };
     } catch (error: any) {
+      if (esNoAutorizado(error)) throw error;
       return {
         Success: false,
         Status: error.status || 500,
@@ -282,13 +287,14 @@ export class VariablesClausulasService {
 
   async obetenerCDP(id: string): Promise<CDPResponse> {
     try {
-      const data = validarRespuesta(
+      const data = validarRespuestaAutenticada(
         await this.gestionContractualCrud.get<ContratoResponse>(
           `cdp/contrato/${id}`,
         ),
       );
       return data.Data[0];
     } catch (error) {
+      if (esNoAutorizado(error)) throw error;
       return null;
     }
   }
@@ -297,12 +303,13 @@ export class VariablesClausulasService {
     id: string,
   ): Promise<LugarEjecucionResponse<any>> {
     try {
-      return validarRespuesta(
+      return validarRespuestaAutenticada(
         await this.gestionContractualCrud.get<LugarEjecucionResponse<any>>(
           `lugares-ejecucion/contrato/${id}`,
         ),
       );
     } catch (error) {
+      if (esNoAutorizado(error)) throw error;
       return null;
     }
   }

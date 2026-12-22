@@ -15,7 +15,11 @@ import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
 import { ParametroService } from '../parametro/parametro.service';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
 import { TercerosCrudService } from '../services/terceros-crud.service';
-import { validarRespuesta } from '../services/respuesta-servicio';
+import {
+  esNoAutorizado,
+  validarRespuesta,
+  validarRespuestaAutenticada,
+} from '../services/respuesta-servicio';
 import { aQueryCrud } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 
@@ -117,7 +121,7 @@ export class EstadosService {
         offset: queryParams.offset,
       };
 
-      const response = validarRespuesta(
+      const response = validarRespuestaAutenticada(
         await this.gestionContractualCrud.get<PaginatedResponse<any>>(
           `${RECURSOS_CRUD.estadoContrato}/`,
           { params, reintentos: true },
@@ -162,6 +166,7 @@ export class EstadosService {
         Metadata: metadata,
       };
     } catch (error: any) {
+      if (esNoAutorizado(error)) throw error;
       this.logger.error('Error en getAll:', error);
       throw new InternalServerErrorException(
         `Error al consultar los estados de los contratos: ${error.message}`,
