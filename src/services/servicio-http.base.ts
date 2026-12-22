@@ -1,6 +1,7 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosError, Method } from 'axios';
+import { authorizationDeLaSolicitud } from '../contexto-solicitud/contexto-solicitud';
 import {
   ErrorConfiguracionUrl,
   normalizarBase,
@@ -30,6 +31,9 @@ export interface ConfiguracionServicio {
   version?: string;
   // Tiempo máximo de espera en ms. Sin valor, el de axios (sin límite).
   timeout?: number;
+  // Reenvía el Authorization de la petición en curso (#439). Por defecto no se
+  // reenvía; un Authorization pasado en opciones.headers tiene prioridad.
+  reenviaToken?: boolean;
 }
 
 export interface OpcionesSolicitud {
@@ -103,13 +107,15 @@ export abstract class ServicioHttpBase {
       return this.fallo(500, null, this.mensajes().configuracion);
     }
 
+    // Se arman una vez: los reintentos usan las mismas cabeceras.
+    const headers = this.cabecerasSalida(opciones.headers);
     const peticion = () =>
       axios.request<T>({
         method: metodo,
         url,
         params: opciones.params,
         data: opciones.payload,
-        headers: opciones.headers,
+        headers,
         timeout: this.configuracion.timeout,
       });
 
@@ -128,6 +134,22 @@ export abstract class ServicioHttpBase {
     } catch (error) {
       return this.traducirError(metodo, url, error);
     }
+  }
+
+  // Cabeceras de la petición saliente. Solo los servicios con reenviaToken
+  // reciben el Authorization de la petición en curso, y solo si el consumidor no
+  // pasó uno propio. Sin token en la petición, no se agrega nada.
+  private cabecerasSalida(
+    explicitas?: Record<string, string>,
+  ): Record<string, string> | undefined {
+    if (!this.configuracion.reenviaToken) return explicitas;
+    const traeAuthorization = Object.keys(explicitas ?? {}).some(
+      (nombre) => nombre.toLowerCase() === 'authorization',
+    );
+    if (traeAuthorization) return explicitas;
+    const authorization = authorizationDeLaSolicitud();
+    if (!authorization) return explicitas;
+    return { ...explicitas, Authorization: authorization };
   }
 
   // Convierte el error de axios en la respuesta común y deja un solo log con
