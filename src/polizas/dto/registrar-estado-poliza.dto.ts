@@ -24,12 +24,18 @@ export const MAXIMO_USUARIO_ROL = 40;
 
 /** Acta firmada, ya cargada en el gestor documental. */
 export class DocumentoActaPolizaDto {
-  @ApiProperty({ example: 170500, description: 'Id del documento en el gestor documental' })
+  @ApiProperty({
+    example: 170500,
+    description: 'Id del documento en el gestor documental',
+  })
   @IsInt()
   @IsPositive()
   documento_id: number;
 
-  @ApiProperty({ example: 'f3a1c2d4-…', description: 'Enlace (uuid) del documento en el gestor documental' })
+  @ApiProperty({
+    example: 'f3a1c2d4-…',
+    description: 'Enlace (uuid) del documento en el gestor documental',
+  })
   @IsString()
   @IsNotEmpty()
   @MaxLength(MAXIMO_DOCUMENTO_ENLACE)
@@ -40,7 +46,8 @@ export class RegistrarEstadoPolizaDto {
   @ApiProperty({
     enum: EVENTOS_CAMBIO_ESTADO_POLIZA,
     example: EVENTOS_POLIZA.ENVIAR_A_JEFE,
-    description: 'registrar no se acepta aquí: ocurre al crear la póliza (POST /polizas)',
+    description:
+      'registrar no se acepta aquí: ocurre al crear la póliza (POST /polizas)',
   })
   @IsIn(EVENTOS_CAMBIO_ESTADO_POLIZA, {
     message: `evento debe ser ${EVENTOS_CAMBIO_ESTADO_POLIZA.join(' o ')}; registrar ocurre en POST /polizas`,
@@ -58,8 +65,13 @@ export class RegistrarEstadoPolizaDto {
   @MaxLength(MAXIMO_USUARIO_ROL)
   usuario_rol: string;
 
-  @ApiPropertyOptional({ description: 'Obligatorio en devolver', maxLength: MAXIMO_MOTIVO })
-  @ValidateIf((o) => o.evento === EVENTOS_POLIZA.DEVOLVER || o.motivo !== undefined)
+  @ApiPropertyOptional({
+    description: 'Obligatorio en devolver',
+    maxLength: MAXIMO_MOTIVO,
+  })
+  @ValidateIf(
+    (o) => o.evento === EVENTOS_POLIZA.DEVOLVER || o.motivo !== undefined,
+  )
   @IsString()
   @IsNotEmpty({ message: 'motivo es obligatorio para devolver' })
   @MaxLength(MAXIMO_MOTIVO)
@@ -69,7 +81,10 @@ export class RegistrarEstadoPolizaDto {
     type: DocumentoActaPolizaDto,
     description: 'Obligatorio en enviar-a-jefe: el acta firmada por el abogado',
   })
-  @ValidateIf((o) => o.evento === EVENTOS_POLIZA.ENVIAR_A_JEFE || o.documento !== undefined)
+  @ValidateIf(
+    (o) =>
+      o.evento === EVENTOS_POLIZA.ENVIAR_A_JEFE || o.documento !== undefined,
+  )
   @IsDefined({ message: 'documento es obligatorio para enviar-a-jefe' })
   @IsObject()
   @ValidateNested()

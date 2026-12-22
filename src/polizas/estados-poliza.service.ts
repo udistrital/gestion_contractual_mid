@@ -6,7 +6,10 @@ import {
   PermisosUnidadUsuario,
 } from '../contrato-general/autorizacion-unidad.service';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
-import { ErrorServicio, validarRespuesta } from '../services/respuesta-servicio';
+import {
+  ErrorServicio,
+  validarRespuesta,
+} from '../services/respuesta-servicio';
 import { RespuestaServicio } from '../services/servicio-http.base';
 import { aCuerpoCrud, aFormaConsumidores } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
@@ -35,7 +38,8 @@ import {
 const ENTIDAD_TIPO_POLIZA = 'poliza';
 
 /** Estado del contrato desde el que se registra la póliza (Rectoría termina la minuta ahí). */
-const ESTADO_CONTRATO_PARA_POLIZA = environment.ESTADOS_INTERNOS.MINUTA_APROBADA;
+const ESTADO_CONTRATO_PARA_POLIZA =
+  environment.ESTADOS_INTERNOS.MINUTA_APROBADA;
 
 /** Usuario que ejecuta la operación, ya validado contra su token. */
 interface Actor {
@@ -53,7 +57,7 @@ interface ContextoPoliza {
   actual: CodigoEstadoPoliza | null;
 }
 
-interface Cuerpo {
+export interface CuerpoRespuestaPoliza {
   Success: boolean;
   Status: number;
   Message: string;
@@ -83,7 +87,10 @@ export class EstadosPolizaService {
    * Crea la póliza y registra REGISTRADA. Si el estado no se registra, desactiva la póliza
    * (borrado lógico) y responde el error: una póliza sin estado quedaría fuera del flujo.
    */
-  async crearPoliza(body: any, authorization?: string): Promise<Cuerpo> {
+  async crearPoliza(
+    body: any,
+    authorization?: string,
+  ): Promise<CuerpoRespuestaPoliza> {
     const ids = leerIdsEstadoPoliza(this.config);
     const actor = this.leerActor(body, { exigirUsuarioId: true });
     const contratoId = this.leerContratoId(body?.contrato_general_id);
@@ -92,13 +99,21 @@ export class EstadosPolizaService {
     const contrato = await this.leerContrato(contratoId);
     const unidad = Number(contrato.unidad_ejecutora_id);
     this.validarUnidad(unidad, permisos);
-    this.validarEvento(unidad, null, EVENTOS_POLIZA.REGISTRAR, actor.usuario_rol);
+    this.validarEvento(
+      unidad,
+      null,
+      EVENTOS_POLIZA.REGISTRAR,
+      actor.usuario_rol,
+    );
     await this.validarContratoParaPoliza(contratoId);
 
     const creada = await this.llamarCrud(
       'crear la póliza',
       () =>
-        this.crud.post(RECURSOS_CRUD.poliza, aCuerpoCrud({ ...body, activo: true })),
+        this.crud.post(
+          RECURSOS_CRUD.poliza,
+          aCuerpoCrud({ ...body, activo: true }),
+        ),
       [HttpStatus.BAD_REQUEST],
     );
     const poliza = creada?.Data;
@@ -111,14 +126,16 @@ export class EstadosPolizaService {
     let estado: any;
     try {
       estado = await this.escribirEstado(poliza.id, ids.REGISTRADA, actor);
-    } catch (error) {
+    } catch {
       const desactivada = await this.desactivarSinFallar(
         RECURSOS_CRUD.poliza,
         poliza.id,
       );
       this.logger.error(
         `No se registró REGISTRADA para la póliza ${poliza.id}; ` +
-          (desactivada ? 'se desactivó la póliza' : 'NO se pudo desactivar la póliza'),
+          (desactivada
+            ? 'se desactivó la póliza'
+            : 'NO se pudo desactivar la póliza'),
       );
       throw this.errorServicioExterno(
         desactivada
@@ -146,7 +163,7 @@ export class EstadosPolizaService {
     id: number,
     body: any,
     authorization?: string,
-  ): Promise<Cuerpo> {
+  ): Promise<CuerpoRespuestaPoliza> {
     const ids = leerIdsEstadoPoliza(this.config);
     const actor = this.leerActor(body, { exigirUsuarioId: false });
     const permisos = await this.permisosDelActor(authorization, actor);
@@ -157,7 +174,9 @@ export class EstadosPolizaService {
       Number(body.contrato_general_id?.id ?? body.contrato_general_id) !==
         contexto.contratoId
     ) {
-      throw this.solicitudInvalida('No se puede cambiar el contrato de la póliza');
+      throw this.solicitudInvalida(
+        'No se puede cambiar el contrato de la póliza',
+      );
     }
 
     this.validarUnidad(contexto.unidad, permisos);
@@ -198,7 +217,7 @@ export class EstadosPolizaService {
     polizaId: number,
     cambio: RegistrarEstadoPolizaDto,
     authorization?: string,
-  ): Promise<Cuerpo> {
+  ): Promise<CuerpoRespuestaPoliza> {
     const ids = leerIdsEstadoPoliza(this.config);
     const tipoActa =
       cambio.evento === EVENTOS_POLIZA.ENVIAR_A_JEFE
@@ -221,7 +240,14 @@ export class EstadosPolizaService {
 
     const data =
       transicion.evento === EVENTOS_POLIZA.ENVIAR_A_JEFE
-        ? await this.enviarAJefe(contexto, transicion, actor, cambio.documento, tipoActa, cambio.motivo)
+        ? await this.enviarAJefe(
+            contexto,
+            transicion,
+            actor,
+            cambio.documento,
+            tipoActa,
+            cambio.motivo,
+          )
         : {
             estado: this.aEstado(
               await this.escribirEstado(
@@ -263,17 +289,19 @@ export class EstadosPolizaService {
     const polizaId = Number(contexto.poliza.id);
     const anteriores = await this.leerActasActivas(polizaId, tipoActa);
 
-    const registrada = await this.llamarCrud('registrar el acta de la póliza', () =>
-      this.crud.post(RECURSOS_CRUD.documentoContrato, {
-        entidad_tipo: ENTIDAD_TIPO_POLIZA,
-        entidad_id: polizaId,
-        tipo_documento_id: tipoActa,
-        documento_id: documento.documento_id,
-        documento_enlace: documento.documento_enlace,
-        usuario_id: actor.usuario_id,
-        usuario_rol: actor.usuario_rol,
-        activo: true,
-      }),
+    const registrada = await this.llamarCrud(
+      'registrar el acta de la póliza',
+      () =>
+        this.crud.post(RECURSOS_CRUD.documentoContrato, {
+          entidad_tipo: ENTIDAD_TIPO_POLIZA,
+          entidad_id: polizaId,
+          tipo_documento_id: tipoActa,
+          documento_id: documento.documento_id,
+          documento_enlace: documento.documento_enlace,
+          usuario_id: actor.usuario_id,
+          usuario_rol: actor.usuario_rol,
+          activo: true,
+        }),
     );
     const acta = registrada?.Data;
     if (!acta?.id) {
@@ -290,7 +318,7 @@ export class EstadosPolizaService {
         actor,
         motivo,
       );
-    } catch (error) {
+    } catch {
       const desactivada = await this.desactivarSinFallar(
         RECURSOS_CRUD.documentoContrato,
         acta.id,
@@ -298,7 +326,11 @@ export class EstadosPolizaService {
       throw this.errorServicioExterno(
         'No se pudo enviar la póliza al jefe; la póliza no cambió de estado' +
           (desactivada ? '' : ` y el acta ${acta.id} quedó activa`),
-        { poliza_id: polizaId, acta_id: acta.id, acta_desactivada: desactivada },
+        {
+          poliza_id: polizaId,
+          acta_id: acta.id,
+          acta_desactivada: desactivada,
+        },
       );
     }
 
@@ -331,14 +363,18 @@ export class EstadosPolizaService {
   async consultarEstados(
     polizaId: number,
     authorization?: string,
-  ): Promise<Cuerpo> {
+  ): Promise<CuerpoRespuestaPoliza> {
     const ids = leerIdsEstadoPoliza(this.config);
     const permisos = await this.permisosSiLosTiene(authorization);
     const contexto = await this.leerContexto(polizaId, ids);
 
     const acciones =
       permisos && permisos.autoriza(contexto.unidad)
-        ? accionesPermitidasPoliza(contexto.unidad, contexto.actual, permisos.roles)
+        ? accionesPermitidasPoliza(
+            contexto.unidad,
+            contexto.actual,
+            permisos.roles,
+          )
         : [];
     const historial = contexto.historial.map((e) => this.aEstado(e, ids));
 
@@ -374,7 +410,11 @@ export class EstadosPolizaService {
       throw this.solicitudInvalida('El cuerpo debe ser un objeto JSON');
     }
     const rol = body.usuario_rol;
-    if (typeof rol !== 'string' || !rol.trim() || rol.length > MAXIMO_USUARIO_ROL) {
+    if (
+      typeof rol !== 'string' ||
+      !rol.trim() ||
+      rol.length > MAXIMO_USUARIO_ROL
+    ) {
       throw this.solicitudInvalida(
         `usuario_rol es obligatorio (texto de máximo ${MAXIMO_USUARIO_ROL} caracteres)`,
       );
@@ -382,7 +422,9 @@ export class EstadosPolizaService {
     const usuarioId = body.usuario_id;
     const usuarioValido = Number.isInteger(usuarioId) && usuarioId > 0;
     if ((exigirUsuarioId || usuarioId !== undefined) && !usuarioValido) {
-      throw this.solicitudInvalida('usuario_id es obligatorio y debe ser un entero positivo');
+      throw this.solicitudInvalida(
+        'usuario_id es obligatorio y debe ser un entero positivo',
+      );
     }
     return { usuario_id: usuarioId, usuario_rol: rol.trim() };
   }
@@ -402,7 +444,8 @@ export class EstadosPolizaService {
     authorization: string | undefined,
     actor: Actor,
   ): Promise<PermisosUnidadUsuario> {
-    const permisos = await this.autorizacion.obtenerPermisosUnidad(authorization);
+    const permisos =
+      await this.autorizacion.obtenerPermisosUnidad(authorization);
     if (!permisos.roles.includes(actor.usuario_rol)) {
       throw this.prohibido(
         `El rol ${actor.usuario_rol} no está entre los roles de su usuario`,
@@ -418,7 +461,10 @@ export class EstadosPolizaService {
     try {
       return await this.autorizacion.obtenerPermisosUnidad(authorization);
     } catch (error) {
-      if (error instanceof HttpException && error.getStatus() === HttpStatus.FORBIDDEN) {
+      if (
+        error instanceof HttpException &&
+        error.getStatus() === HttpStatus.FORBIDDEN
+      ) {
         return null;
       }
       throw error;
@@ -459,7 +505,9 @@ export class EstadosPolizaService {
       );
     }
     if (validacion.motivo === 'rol') {
-      throw this.prohibido(`El rol ${rol} no puede ejecutar ${evento} sobre la póliza`);
+      throw this.prohibido(
+        `El rol ${rol} no puede ejecutar ${evento} sobre la póliza`,
+      );
     }
     throw this.conflicto(
       `La póliza está en ${actual ?? 'sin estado'} y no permite ${evento}. ` +
@@ -532,7 +580,10 @@ export class EstadosPolizaService {
         this.crud.get(`${RECURSOS_CRUD.poliza}/${id}`, { reintentos: true }),
       [HttpStatus.NOT_FOUND],
     ).catch((error) => {
-      if (error instanceof HttpException && error.getStatus() === HttpStatus.NOT_FOUND) {
+      if (
+        error instanceof HttpException &&
+        error.getStatus() === HttpStatus.NOT_FOUND
+      ) {
         throw this.noEncontrada(`No se encontró la póliza ${id}`);
       }
       throw error;
@@ -553,7 +604,10 @@ export class EstadosPolizaService {
         }),
       [HttpStatus.NOT_FOUND],
     ).catch((error) => {
-      if (error instanceof HttpException && error.getStatus() === HttpStatus.NOT_FOUND) {
+      if (
+        error instanceof HttpException &&
+        error.getStatus() === HttpStatus.NOT_FOUND
+      ) {
         throw this.noEncontrada(`No se encontró el contrato ${id}`);
       }
       throw error;
@@ -566,21 +620,26 @@ export class EstadosPolizaService {
 
   /** Estados activos de la póliza, del más antiguo al más reciente (el actual al final). */
   private async leerHistorial(polizaId: number): Promise<any[]> {
-    const data = await this.llamarCrud('consultar los estados de la póliza', () =>
-      this.crud.get(RECURSOS_CRUD.estadoPoliza, {
-        params: {
-          query: `poliza_id.id:${polizaId},activo:true`,
-          sortby: 'fecha_creacion,id',
-          order: 'asc',
-          limit: 0,
-        },
-        reintentos: true,
-      }),
+    const data = await this.llamarCrud(
+      'consultar los estados de la póliza',
+      () =>
+        this.crud.get(RECURSOS_CRUD.estadoPoliza, {
+          params: {
+            query: `poliza_id.id:${polizaId},activo:true`,
+            sortby: 'fecha_creacion,id',
+            order: 'asc',
+            limit: 0,
+          },
+          reintentos: true,
+        }),
     );
     return this.filas(data).filter((e) => e?.estado_parametro_id);
   }
 
-  private async leerActasActivas(polizaId: number, tipoActa: number): Promise<any[]> {
+  private async leerActasActivas(
+    polizaId: number,
+    tipoActa: number,
+  ): Promise<any[]> {
     const data = await this.llamarCrud('consultar las actas de la póliza', () =>
       this.crud.get(RECURSOS_CRUD.documentoContrato, {
         params: {
@@ -622,7 +681,10 @@ export class EstadosPolizaService {
   }
 
   /** Borrado lógico (DELETE del CRUD) que no lanza: devuelve si se pudo. */
-  private async desactivarSinFallar(recurso: string, id: number): Promise<boolean> {
+  private async desactivarSinFallar(
+    recurso: string,
+    id: number,
+  ): Promise<boolean> {
     try {
       validarRespuesta(await this.crud.delete(`${recurso}/${id}`));
       return true;
@@ -653,7 +715,8 @@ export class EstadosPolizaService {
       ) {
         throw new HttpException(error.data, error.status);
       }
-      const status = error instanceof ErrorServicio ? error.status : 'sin status';
+      const status =
+        error instanceof ErrorServicio ? error.status : 'sin status';
       this.logger.error(
         `Falla de gestion_contractual_crud al ${operacion} (status ${status}): ${(error as Error)?.message ?? error}`,
       );
@@ -685,7 +748,11 @@ export class EstadosPolizaService {
       : [];
   }
 
-  private error(status: number, mensaje: string, data: any = null): HttpException {
+  private error(
+    status: number,
+    mensaje: string,
+    data: any = null,
+  ): HttpException {
     return new HttpException(
       { Success: false, Status: status, Message: mensaje, Data: data },
       status,

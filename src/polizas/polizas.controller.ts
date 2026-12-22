@@ -117,14 +117,34 @@ export class PolizasController {
       },
     },
   })
-  @ApiResponse({ status: 201, description: 'Póliza creada en REGISTRADA (Data.estado)' })
+  @ApiResponse({
+    status: 201,
+    description: 'Póliza creada en REGISTRADA (Data.estado)',
+  })
   @ApiResponse({ status: 400, description: 'Cuerpo inválido (MID o CRUD)' })
-  @ApiResponse({ status: 401, description: 'Token ausente, inválido o expirado' })
-  @ApiResponse({ status: 403, description: 'Rol ajeno al usuario, rol no autorizado o unidad no autorizada' })
+  @ApiResponse({
+    status: 401,
+    description: 'Token ausente, inválido o expirado',
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Rol ajeno al usuario, rol no autorizado o unidad no autorizada',
+  })
   @ApiResponse({ status: 404, description: 'El contrato no existe' })
-  @ApiResponse({ status: 422, description: 'Contrato fuera de MINUTA_APROBADA o unidad sin este flujo' })
-  @ApiResponse({ status: 500, description: 'Faltan las variables POLIZA_ESTADO_*_ID' })
-  @ApiResponse({ status: 502, description: 'Falla de gestion_contractual_crud (la póliza no queda registrada) o de la autenticación' })
+  @ApiResponse({
+    status: 422,
+    description: 'Contrato fuera de MINUTA_APROBADA o unidad sin este flujo',
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Faltan las variables POLIZA_ESTADO_*_ID',
+  })
+  @ApiResponse({
+    status: 502,
+    description:
+      'Falla de gestion_contractual_crud (la póliza no queda registrada) o de la autenticación',
+  })
   async crear(
     @Body() body: any,
     @Headers('authorization') authorization?: string,
@@ -162,14 +182,33 @@ export class PolizasController {
     },
   })
   @ApiResponse({ status: 200, description: 'Póliza actualizada' })
-  @ApiResponse({ status: 400, description: 'id no entero, cuerpo inválido o cambio de contrato' })
-  @ApiResponse({ status: 401, description: 'Token ausente, inválido o expirado' })
-  @ApiResponse({ status: 403, description: 'Rol ajeno al usuario, rol no autorizado o unidad no autorizada' })
+  @ApiResponse({
+    status: 400,
+    description: 'id no entero, cuerpo inválido o cambio de contrato',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Token ausente, inválido o expirado',
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Rol ajeno al usuario, rol no autorizado o unidad no autorizada',
+  })
   @ApiResponse({ status: 404, description: 'Póliza no encontrada' })
-  @ApiResponse({ status: 409, description: 'La póliza está en revisión del jefe' })
+  @ApiResponse({
+    status: 409,
+    description: 'La póliza está en revisión del jefe',
+  })
   @ApiResponse({ status: 422, description: 'Unidad sin este flujo' })
-  @ApiResponse({ status: 500, description: 'Faltan las variables POLIZA_ESTADO_*_ID' })
-  @ApiResponse({ status: 502, description: 'Falla de gestion_contractual_crud o de la autenticación' })
+  @ApiResponse({
+    status: 500,
+    description: 'Faltan las variables POLIZA_ESTADO_*_ID',
+  })
+  @ApiResponse({
+    status: 502,
+    description: 'Falla de gestion_contractual_crud o de la autenticación',
+  })
   async actualizar(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: any,

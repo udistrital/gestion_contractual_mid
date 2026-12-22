@@ -48,7 +48,8 @@ export class EstadosPolizaController {
 
   @Get()
   @ApiOperation({
-    summary: 'Estado actual, historial y acciones permitidas de la póliza (#447)',
+    summary:
+      'Estado actual, historial y acciones permitidas de la póliza (#447)',
     description:
       'Una póliza sin estados (registrada antes del flujo) responde 200 con estado null, ' +
       'historial vacío y sin acciones. Las acciones dependen de los roles del token y de la ' +
@@ -58,10 +59,22 @@ export class EstadosPolizaController {
   @ApiHeader(HEADER_AUTORIZACION)
   @ApiResponse({ status: 200, description: 'Estados de la póliza' })
   @ApiResponse({ status: 400, description: 'poliza_id inválido' })
-  @ApiResponse({ status: 401, description: 'Token ausente, inválido o expirado' })
-  @ApiResponse({ status: 404, description: 'La póliza no existe o está inactiva' })
-  @ApiResponse({ status: 500, description: 'Faltan las variables POLIZA_ESTADO_*_ID' })
-  @ApiResponse({ status: 502, description: 'Falla de gestion_contractual_crud o de la autenticación' })
+  @ApiResponse({
+    status: 401,
+    description: 'Token ausente, inválido o expirado',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'La póliza no existe o está inactiva',
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Faltan las variables POLIZA_ESTADO_*_ID',
+  })
+  @ApiResponse({
+    status: 502,
+    description: 'Falla de gestion_contractual_crud o de la autenticación',
+  })
   consultar(
     @Query('poliza_id', PolizaIdPipe) polizaId: number,
     @Headers('authorization') authorization?: string,
@@ -72,7 +85,8 @@ export class EstadosPolizaController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Registra un evento del acta de aprobación de póliza (#447, Rectoría)',
+    summary:
+      'Registra un evento del acta de aprobación de póliza (#447, Rectoría)',
     description:
       'Eventos: enviar-a-jefe (abogado, desde REGISTRADA o DEVUELTA, con el acta firmada en ' +
       'documento) y devolver (jefe, desde EN_REVISION_JEFE, con motivo). registrar ocurre solo ' +
@@ -85,14 +99,41 @@ export class EstadosPolizaController {
   @ApiHeader(HEADER_AUTORIZACION)
   @ApiBody({ type: RegistrarEstadoPolizaDto })
   @ApiResponse({ status: 201, description: 'Evento registrado' })
-  @ApiResponse({ status: 400, description: 'Cuerpo inválido, evento no aceptado, sin motivo o sin documento' })
-  @ApiResponse({ status: 401, description: 'Token ausente, inválido o expirado' })
-  @ApiResponse({ status: 403, description: 'Rol ajeno al usuario, rol no autorizado o unidad no autorizada' })
-  @ApiResponse({ status: 404, description: 'La póliza no existe o está inactiva' })
-  @ApiResponse({ status: 409, description: 'El estado actual no permite el evento (no permitido o repetido)' })
-  @ApiResponse({ status: 422, description: 'La unidad ejecutora no tiene este flujo' })
-  @ApiResponse({ status: 500, description: 'Faltan POLIZA_ESTADO_*_ID o POLIZA_TIPO_DOCUMENTO_ACTA_ID' })
-  @ApiResponse({ status: 502, description: 'Falla de gestion_contractual_crud o de la autenticación' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Cuerpo inválido, evento no aceptado, sin motivo o sin documento',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Token ausente, inválido o expirado',
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Rol ajeno al usuario, rol no autorizado o unidad no autorizada',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'La póliza no existe o está inactiva',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'El estado actual no permite el evento (no permitido o repetido)',
+  })
+  @ApiResponse({
+    status: 422,
+    description: 'La unidad ejecutora no tiene este flujo',
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Faltan POLIZA_ESTADO_*_ID o POLIZA_TIPO_DOCUMENTO_ACTA_ID',
+  })
+  @ApiResponse({
+    status: 502,
+    description: 'Falla de gestion_contractual_crud o de la autenticación',
+  })
   registrar(
     @Query('poliza_id', PolizaIdPipe) polizaId: number,
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))

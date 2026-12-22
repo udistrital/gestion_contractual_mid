@@ -26,7 +26,10 @@ function leerId(config: ConfigService, variable: string): number | null {
   return /^[1-9]\d{0,9}$/.test(valor) ? Number(valor) : null;
 }
 
-function errorConfiguracion(variables: string[], detalle: string): HttpException {
+function errorConfiguracion(
+  variables: string[],
+  detalle: string,
+): HttpException {
   const lista = variables.join(', ');
   return new HttpException(
     {
@@ -63,7 +66,10 @@ export function leerIdsEstadoPoliza(config: ConfigService): IdsEstadoPoliza {
       1,
   ).map((codigo) => VARIABLES_ESTADO_POLIZA[codigo]);
   if (repetidas.length > 0) {
-    throw errorConfiguracion(repetidas, 'cada estado debe tener un id distinto');
+    throw errorConfiguracion(
+      repetidas,
+      'cada estado debe tener un id distinto',
+    );
   }
   return ids;
 }
