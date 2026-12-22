@@ -230,6 +230,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
         evento: 'registrar-acta',
         actividad: expect.any(String),
         actor: 'abogado',
+        rol: ABOGADO,
         destino: 'REGISTRADA',
         requiere_motivo: false,
         requiere_documento: true,
@@ -281,9 +282,11 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     ).toEqual([170503]);
 
     const paraSupervisor = await consultar(id, 'supervisor').expect(200);
-    expect(paraSupervisor.body.Data.acciones.map((a) => a.evento)).toEqual([
-      'aprobar',
-      'rechazar',
+    expect(
+      paraSupervisor.body.Data.acciones.map((a) => [a.evento, a.rol]),
+    ).toEqual([
+      ['aprobar', ROL_SUPERVISOR_PRUEBA],
+      ['rechazar', ROL_SUPERVISOR_PRUEBA],
     ]);
     const final = await evento(
       id,
