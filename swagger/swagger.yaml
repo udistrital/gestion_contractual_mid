@@ -952,6 +952,14 @@ paths:
             Data = { creados, errores }
         '400':
           description: Body inválido (CRUD)
+        '409':
+          description: >-
+            Una póliza afectada es de Rectoría y no está en POR_REGISTRAR_ACTA
+            ni RECHAZADA (#447); no se escribe nada
+        '502':
+          description: >-
+            No se pudo consultar el amparo, la póliza o su estado en
+            gestion_contractual_crud; no se escribe nada
       summary: >-
         Crear amparos en lote (los registra uno por uno en
         gestion_contractual_crud)
@@ -980,6 +988,14 @@ paths:
           description: id no entero o body inválido
         '404':
           description: Amparo no encontrado (CRUD)
+        '409':
+          description: >-
+            Una póliza afectada es de Rectoría y no está en POR_REGISTRAR_ACTA
+            ni RECHAZADA (#447); no se escribe nada
+        '502':
+          description: >-
+            No se pudo consultar el amparo, la póliza o su estado en
+            gestion_contractual_crud; no se escribe nada
       summary: >-
         Actualizar amparo o vincularlo a una póliza (reenvía a
         gestion_contractual_crud)
@@ -1000,6 +1016,14 @@ paths:
           description: id no entero
         '404':
           description: Amparo no encontrado (CRUD)
+        '409':
+          description: >-
+            Una póliza afectada es de Rectoría y no está en POR_REGISTRAR_ACTA
+            ni RECHAZADA (#447); no se escribe nada
+        '502':
+          description: >-
+            No se pudo consultar el amparo, la póliza o su estado en
+            gestion_contractual_crud; no se escribe nada
       summary: Eliminar amparo, borrado lógico (reenvía a gestion_contractual_crud)
       tags: *ref_4
   /polizas/estados:
