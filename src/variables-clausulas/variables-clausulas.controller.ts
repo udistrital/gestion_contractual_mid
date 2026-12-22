@@ -18,6 +18,11 @@ export class VariablesClausulasController {
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta' })
   @ApiResponse({ status: 404, description: 'Contrato no encontrado' })
   @ApiResponse({ status: 500, description: 'Error interno del servidor' })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async encontrarContratista(
     @Query('id') id: string,
     @Query('doc') doc: string,

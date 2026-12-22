@@ -27,6 +27,11 @@ export class EstadosController {
     status: 200,
     description: 'Lista de contratos generales',
   })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async consultarContratos(
     @Query(new ValidationPipe({ transform: true }))
     queryParams: BaseQueryParamsDto,
