@@ -53,8 +53,18 @@ describe('Máquina de estados de la póliza (#447)', () => {
     });
 
     it('marca enviar-a-jefe con documento y devolver con motivo', () => {
-      const enviar = validarEventoPoliza(RECTORIA, 'REGISTRADA', 'enviar-a-jefe', ABOGADO);
-      const devolver = validarEventoPoliza(RECTORIA, 'EN_REVISION_JEFE', 'devolver', JEFE);
+      const enviar = validarEventoPoliza(
+        RECTORIA,
+        'REGISTRADA',
+        'enviar-a-jefe',
+        ABOGADO,
+      );
+      const devolver = validarEventoPoliza(
+        RECTORIA,
+        'EN_REVISION_JEFE',
+        'devolver',
+        JEFE,
+      );
       expect(enviar).toMatchObject({ transicion: { requiereDocumento: true } });
       expect(devolver).toMatchObject({ transicion: { requiereMotivo: true } });
     });
@@ -101,7 +111,9 @@ describe('Máquina de estados de la póliza (#447)', () => {
       expect(eventos(null, [ABOGADO])).toEqual([]);
       expect(eventos('REGISTRADA', [ABOGADO])).toEqual(['enviar-a-jefe']);
       expect(eventos('REGISTRADA', [JEFE])).toEqual([]);
-      expect(eventos('EN_REVISION_JEFE', [JEFE, ABOGADO])).toEqual(['devolver']);
+      expect(eventos('EN_REVISION_JEFE', [JEFE, ABOGADO])).toEqual([
+        'devolver',
+      ]);
       expect(eventos('DEVUELTA', [ABOGADO])).toEqual(['enviar-a-jefe']);
       expect(eventos('REGISTRADA', [ABOGADO], IDEXUD)).toEqual([]);
     });

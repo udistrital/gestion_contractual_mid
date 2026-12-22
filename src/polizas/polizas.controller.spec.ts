@@ -75,15 +75,25 @@ describe('Controladores de pólizas', () => {
 
     await polizasController.actualizar(7, { b: 2 }, 'Bearer t');
 
-    expect(estados.actualizarPoliza).toHaveBeenCalledWith(7, { b: 2 }, 'Bearer t');
+    expect(estados.actualizarPoliza).toHaveBeenCalledWith(
+      7,
+      { b: 2 },
+      'Bearer t',
+    );
   });
 
   it('POST y PUT /polizas relanzan HttpException y envuelven otros errores en 500', async () => {
-    estados.crearPoliza.mockRejectedValue(new HttpException({ Message: 'no' }, 409));
+    estados.crearPoliza.mockRejectedValue(
+      new HttpException({ Message: 'no' }, 409),
+    );
     estados.actualizarPoliza.mockRejectedValue(new Error('boom'));
 
-    await expect(polizasController.crear({}, 'Bearer t')).rejects.toMatchObject({ status: 409 });
-    await expect(polizasController.actualizar(1, {}, 'Bearer t')).rejects.toMatchObject({
+    await expect(polizasController.crear({}, 'Bearer t')).rejects.toMatchObject(
+      { status: 409 },
+    );
+    await expect(
+      polizasController.actualizar(1, {}, 'Bearer t'),
+    ).rejects.toMatchObject({
       status: 500,
       response: { Success: false, Status: 500, Data: null },
     });

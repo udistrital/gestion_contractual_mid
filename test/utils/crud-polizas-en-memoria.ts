@@ -29,7 +29,8 @@ export class CrudPolizasEnMemoria {
   readonly polizas = new Map<number, any>();
   readonly estadosPoliza: any[] = [];
   readonly documentos: any[] = [];
-  readonly llamadas: Array<{ metodo: MetodoCrud; ruta: string; body?: any }> = [];
+  readonly llamadas: Array<{ metodo: MetodoCrud; ruta: string; body?: any }> =
+    [];
   fallas: FallaSimulada[] = [];
 
   private secuencia = 1000;
@@ -49,7 +50,11 @@ export class CrudPolizasEnMemoria {
     return this;
   }
 
-  conPoliza(id: number, contratoId: number, extra: Record<string, any> = {}): this {
+  conPoliza(
+    id: number,
+    contratoId: number,
+    extra: Record<string, any> = {},
+  ): this {
     this.polizas.set(id, {
       ...this.fila({ contrato_general_id: { id: contratoId } }),
       id,
@@ -108,7 +113,12 @@ export class CrudPolizasEnMemoria {
         body:
           status === 0
             ? null
-            : { Success: false, Status: status, Message: 'falla simulada', Data: null },
+            : {
+                Success: false,
+                Status: status,
+                Message: 'falla simulada',
+                Data: null,
+              },
       };
     }
 
@@ -120,7 +130,9 @@ export class CrudPolizasEnMemoria {
     }
     if (metodo === 'get') {
       const fila = tabla.find((f) => f.id === id);
-      return fila ? this.ok(200, fila) : { status: 404, body: { Message: 'not found' } };
+      return fila
+        ? this.ok(200, fila)
+        : { status: 404, body: { Message: 'not found' } };
     }
     if (metodo === 'post') {
       const fila = this.fila({ ...body });
@@ -204,7 +216,12 @@ export class CrudPolizasEnMemoria {
   private ok(status: number, data: any): RespuestaSimulada {
     return {
       status,
-      body: { Success: true, Status: String(status), Message: 'Request successful', Data: data },
+      body: {
+        Success: true,
+        Status: String(status),
+        Message: 'Request successful',
+        Data: data,
+      },
     };
   }
 }

@@ -101,7 +101,11 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
 
       await request(app.getHttpServer())
         .post('/polizas')
-        .send({ contrato_general_id: 10, usuario_id: 7, usuario_rol: 'ABOGADO_CONTRATACION_RECTOR' })
+        .send({
+          contrato_general_id: 10,
+          usuario_id: 7,
+          usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+        })
         .expect(401);
 
       expect(crud.isDone()).toBe(false);
@@ -112,7 +116,10 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
 
       await request(app.getHttpServer())
         .put('/polizas/9')
-        .send({ numero_poliza: 'X', usuario_rol: 'ABOGADO_CONTRATACION_RECTOR' })
+        .send({
+          numero_poliza: 'X',
+          usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+        })
         .expect(401);
 
       expect(crud.isDone()).toBe(false);
@@ -168,7 +175,10 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
         })
         .reply(201, { Status: '201', Data: { id: 1 } });
       nock(CRUD)
-        .post('/amparos-polizas', { contrato_general_id: { id: 10 }, amparo_id: 0 })
+        .post('/amparos-polizas', {
+          contrato_general_id: { id: 10 },
+          amparo_id: 0,
+        })
         .reply(400, { Status: '400', Message: 'amparo_id es obligatorio' });
 
       const res = await request(app.getHttpServer())

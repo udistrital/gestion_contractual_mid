@@ -40,7 +40,10 @@ const CONTRATO_BORRADOR = 44;
 
 const abogado = { usuario_id: 7, usuario_rol: ABOGADO };
 const jefe = { usuario_id: 8, usuario_rol: JEFE };
-const acta = (n: number) => ({ documento_id: 170500 + n, documento_enlace: `enlace-${n}` });
+const acta = (n: number) => ({
+  documento_id: 170500 + n,
+  documento_enlace: `enlace-${n}`,
+});
 
 describe('EstadosPolizaService (#447)', () => {
   let crud: CrudPolizasEnMemoria;
@@ -51,12 +54,22 @@ describe('EstadosPolizaService (#447)', () => {
     crud = new CrudPolizasEnMemoria()
       .conContrato(CONTRATO, RECTORIA, MINUTA_APROBADA)
       .conContrato(CONTRATO_IDEXUD, IDEXUD, MINUTA_APROBADA)
-      .conContrato(CONTRATO_BORRADOR, RECTORIA, environment.ESTADOS_INTERNOS.BORRADOR);
+      .conContrato(
+        CONTRATO_BORRADOR,
+        RECTORIA,
+        environment.ESTADOS_INTERNOS.BORRADOR,
+      );
     env = { ...ENV };
 
     const responder = (metodo, endpoint, params?, body?) => {
-      const { status, body: data } = crud.responder(metodo, endpoint, params, body);
-      if (status === 0) return { status: 502, data: null, error: 'sin respuesta' };
+      const { status, body: data } = crud.responder(
+        metodo,
+        endpoint,
+        params,
+        body,
+      );
+      if (status === 0)
+        return { status: 502, data: null, error: 'sin respuesta' };
       return status >= 400
         ? { status, data, error: 'Error en el servicio externo' }
         : { status, data, error: null };
@@ -83,7 +96,9 @@ describe('EstadosPolizaService (#447)', () => {
         error: null,
       })),
     } as unknown as AutenticacionMidService;
-    const config = { get: (clave: string) => env[clave] } as unknown as ConfigService;
+    const config = {
+      get: (clave: string) => env[clave],
+    } as unknown as ConfigService;
 
     service = new EstadosPolizaService(
       crudService,
@@ -92,7 +107,10 @@ describe('EstadosPolizaService (#447)', () => {
     );
   });
 
-  async function rechazo(promesa: Promise<unknown>, status: number): Promise<any> {
+  async function rechazo(
+    promesa: Promise<unknown>,
+    status: number,
+  ): Promise<any> {
     try {
       await promesa;
     } catch (error) {
@@ -105,15 +123,28 @@ describe('EstadosPolizaService (#447)', () => {
 
   const crear = (body: any = {}, token = 'abogado') =>
     service.crearPoliza(
-      { contrato_general_id: CONTRATO, numero_poliza: 'P-1', ...abogado, ...body },
+      {
+        contrato_general_id: CONTRATO,
+        numero_poliza: 'P-1',
+        ...abogado,
+        ...body,
+      },
       token && `Bearer ${token}`,
     );
   const evento = (polizaId: number, cambio: any, token: string) =>
     service.registrarEvento(polizaId, cambio, `Bearer ${token}`);
   const enviar = (polizaId: number, n = 1, token = 'abogado') =>
-    evento(polizaId, { evento: 'enviar-a-jefe', ...abogado, documento: acta(n) }, token);
+    evento(
+      polizaId,
+      { evento: 'enviar-a-jefe', ...abogado, documento: acta(n) },
+      token,
+    );
   const devolver = (polizaId: number, token = 'jefe') =>
-    evento(polizaId, { evento: 'devolver', ...jefe, motivo: 'Falta un amparo' }, token);
+    evento(
+      polizaId,
+      { evento: 'devolver', ...jefe, motivo: 'Falta un amparo' },
+      token,
+    );
   const consultar = (polizaId: number, token = 'abogado') =>
     service.consultarEstados(polizaId, `Bearer ${token}`);
   const actasActivas = (polizaId: number) =>
@@ -127,24 +158,43 @@ describe('EstadosPolizaService (#447)', () => {
       const id = creada.Data.id;
       expect(creada).toMatchObject({
         Status: 201,
-        Data: { contrato_general_id: CONTRATO, estado: { codigo: 'REGISTRADA', usuario_id: 7 } },
+        Data: {
+          contrato_general_id: CONTRATO,
+          estado: { codigo: 'REGISTRADA', usuario_id: 7 },
+        },
       });
-      expect((await consultar(id)).Data.acciones.map((a) => a.evento)).toEqual(['enviar-a-jefe']);
+      expect((await consultar(id)).Data.acciones.map((a) => a.evento)).toEqual([
+        'enviar-a-jefe',
+      ]);
 
       const enviada = await enviar(id, 1);
       expect(enviada.Data).toMatchObject({
         estado: { codigo: 'EN_REVISION_JEFE', usuario_rol: ABOGADO },
-        acta: { entidad_tipo: 'poliza', entidad_id: id, tipo_documento_id: TIPO_ACTA, usuario_id: 7, usuario_rol: ABOGADO },
+        acta: {
+          entidad_tipo: 'poliza',
+          entidad_id: id,
+          tipo_documento_id: TIPO_ACTA,
+          usuario_id: 7,
+          usuario_rol: ABOGADO,
+        },
         actas_sin_desactivar: [],
       });
       expect(actasActivas(id)).toEqual([170501]);
       expect((await consultar(id)).Data.acciones).toEqual([]);
       expect((await consultar(id, 'jefe')).Data.acciones).toEqual([
-        expect.objectContaining({ evento: 'devolver', requiere_motivo: true, roles: [JEFE] }),
+        expect.objectContaining({
+          evento: 'devolver',
+          requiere_motivo: true,
+          roles: [JEFE],
+        }),
       ]);
 
       const devuelta = await devolver(id);
-      expect(devuelta.Data.estado).toMatchObject({ codigo: 'DEVUELTA', motivo: 'Falta un amparo', usuario_id: 8 });
+      expect(devuelta.Data.estado).toMatchObject({
+        codigo: 'DEVUELTA',
+        motivo: 'Falta un amparo',
+        usuario_id: 8,
+      });
 
       const reenviada = await enviar(id, 2);
       expect(reenviada.Data.actas_desactivadas).toHaveLength(1);
@@ -164,8 +214,15 @@ describe('EstadosPolizaService (#447)', () => {
   describe('POST /polizas', () => {
     it('guarda usuario_id y usuario_rol en la póliza y responde Data con el estado', async () => {
       const { Data } = await crear();
-      expect(crud.polizas.get(Data.id)).toMatchObject({ usuario_id: 7, usuario_rol: ABOGADO, activo: true });
-      expect(crud.escrituras()).toEqual(['POST polizas', 'POST estados-poliza']);
+      expect(crud.polizas.get(Data.id)).toMatchObject({
+        usuario_id: 7,
+        usuario_rol: ABOGADO,
+        activo: true,
+      });
+      expect(crud.escrituras()).toEqual([
+        'POST polizas',
+        'POST estados-poliza',
+      ]);
     });
 
     it('401 sin token y no escribe', async () => {
@@ -187,19 +244,31 @@ describe('EstadosPolizaService (#447)', () => {
     });
 
     it('403 si la unidad del contrato no es la del abogado', async () => {
-      await rechazo(crear({ usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD' }, 'abogado-idexud'), 403);
+      await rechazo(
+        crear({ usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD' }, 'abogado-idexud'),
+        403,
+      );
     });
 
     it('422 si la unidad no tiene este flujo (IDEXUD)', async () => {
       const r = await rechazo(
-        crear({ contrato_general_id: CONTRATO_IDEXUD, usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD' }, 'abogado-idexud'),
+        crear(
+          {
+            contrato_general_id: CONTRATO_IDEXUD,
+            usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD',
+          },
+          'abogado-idexud',
+        ),
         422,
       );
       expect(r.Message).toContain('no tiene definido el flujo');
     });
 
     it('422 si el contrato no está en MINUTA_APROBADA (6817)', async () => {
-      const r = await rechazo(crear({ contrato_general_id: CONTRATO_BORRADOR }), 422);
+      const r = await rechazo(
+        crear({ contrato_general_id: CONTRATO_BORRADOR }),
+        422,
+      );
       expect(r.Message).toContain('MINUTA_APROBADA');
       expect(crud.escrituras()).toEqual([]);
     });
@@ -246,8 +315,15 @@ describe('EstadosPolizaService (#447)', () => {
       const r = await rechazo(crear(), 502);
       const [poliza] = crud.polizas.values();
       expect(poliza.activo).toBe(false);
-      expect(r.Data).toEqual({ poliza_id: poliza.id, poliza_desactivada: true });
-      expect(crud.escrituras()).toEqual(['POST polizas', 'POST estados-poliza', `DELETE polizas/${poliza.id}`]);
+      expect(r.Data).toEqual({
+        poliza_id: poliza.id,
+        poliza_desactivada: true,
+      });
+      expect(crud.escrituras()).toEqual([
+        'POST polizas',
+        'POST estados-poliza',
+        `DELETE polizas/${poliza.id}`,
+      ]);
     });
 
     it('502 que avisa si tampoco pudo desactivar la póliza', async () => {
@@ -291,20 +367,46 @@ describe('EstadosPolizaService (#447)', () => {
 
     it('403 si el abogado intenta devolver', async () => {
       await enviar(id);
-      await rechazo(evento(id, { evento: 'devolver', ...abogado, motivo: 'x' }, 'abogado'), 403);
+      await rechazo(
+        evento(id, { evento: 'devolver', ...abogado, motivo: 'x' }, 'abogado'),
+        403,
+      );
     });
 
     it('403 si el jefe intenta enviar', async () => {
-      await rechazo(evento(id, { evento: 'enviar-a-jefe', ...jefe, documento: acta(1) }, 'jefe'), 403);
+      await rechazo(
+        evento(
+          id,
+          { evento: 'enviar-a-jefe', ...jefe, documento: acta(1) },
+          'jefe',
+        ),
+        403,
+      );
     });
 
     it('403 si usuario_rol no está en el token', async () => {
-      await rechazo(evento(id, { evento: 'enviar-a-jefe', ...abogado, documento: acta(1) }, 'jefe'), 403);
+      await rechazo(
+        evento(
+          id,
+          { evento: 'enviar-a-jefe', ...abogado, documento: acta(1) },
+          'jefe',
+        ),
+        403,
+      );
     });
 
     it('403 si el usuario no tiene unidad autorizada', async () => {
       await rechazo(
-        evento(id, { evento: 'enviar-a-jefe', usuario_id: 9, usuario_rol: 'CONSULTA', documento: acta(1) }, 'consulta'),
+        evento(
+          id,
+          {
+            evento: 'enviar-a-jefe',
+            usuario_id: 9,
+            usuario_rol: 'CONSULTA',
+            documento: acta(1),
+          },
+          'consulta',
+        ),
         403,
       );
     });
@@ -317,7 +419,16 @@ describe('EstadosPolizaService (#447)', () => {
     it('422 en una póliza de IDEXUD', async () => {
       crud.conPoliza(501, CONTRATO_IDEXUD);
       await rechazo(
-        evento(501, { evento: 'enviar-a-jefe', ...abogado, usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD', documento: acta(1) }, 'abogado-idexud'),
+        evento(
+          501,
+          {
+            evento: 'enviar-a-jefe',
+            ...abogado,
+            usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD',
+            documento: acta(1),
+          },
+          'abogado-idexud',
+        ),
         422,
       );
     });
@@ -349,7 +460,12 @@ describe('EstadosPolizaService (#447)', () => {
     });
 
     it('502 si falla el estado: desactiva el acta nueva y conserva las anteriores', async () => {
-      crud.conDocumento({ entidad_tipo: 'poliza', entidad_id: id, tipo_documento_id: TIPO_ACTA, documento_id: 1 });
+      crud.conDocumento({
+        entidad_tipo: 'poliza',
+        entidad_id: id,
+        tipo_documento_id: TIPO_ACTA,
+        documento_id: 1,
+      });
       crud.fallar({ metodo: 'post', recurso: 'estados-poliza', status: 0 });
       const r = await rechazo(enviar(id), 502);
       expect(r.Data.acta_desactivada).toBe(true);
@@ -358,7 +474,12 @@ describe('EstadosPolizaService (#447)', () => {
     });
 
     it('201 con actas_sin_desactivar si falla desactivar las anteriores', async () => {
-      crud.conDocumento({ entidad_tipo: 'poliza', entidad_id: id, tipo_documento_id: TIPO_ACTA, documento_id: 1 });
+      crud.conDocumento({
+        entidad_tipo: 'poliza',
+        entidad_id: id,
+        tipo_documento_id: TIPO_ACTA,
+        documento_id: 1,
+      });
       crud.fallar({ metodo: 'delete', recurso: 'documentos-contratos' });
       const r = await enviar(id);
       expect(r.Data.actas_sin_desactivar).toHaveLength(1);
@@ -372,10 +493,22 @@ describe('EstadosPolizaService (#447)', () => {
 
     it('no desactiva documentos de otro tipo ni de otra póliza', async () => {
       crud
-        .conDocumento({ entidad_tipo: 'poliza', entidad_id: id, tipo_documento_id: 6805, documento_id: 2 })
-        .conDocumento({ entidad_tipo: 'poliza', entidad_id: id + 1, tipo_documento_id: TIPO_ACTA, documento_id: 3 });
+        .conDocumento({
+          entidad_tipo: 'poliza',
+          entidad_id: id,
+          tipo_documento_id: 6805,
+          documento_id: 2,
+        })
+        .conDocumento({
+          entidad_tipo: 'poliza',
+          entidad_id: id + 1,
+          tipo_documento_id: TIPO_ACTA,
+          documento_id: 3,
+        });
       await enviar(id);
-      expect(crud.documentos.filter((d) => d.activo).map((d) => d.documento_id)).toEqual([2, 3, 170501]);
+      expect(
+        crud.documentos.filter((d) => d.activo).map((d) => d.documento_id),
+      ).toEqual([2, 3, 170501]);
     });
 
     it('502 si falla el estado al devolver', async () => {
@@ -398,41 +531,64 @@ describe('EstadosPolizaService (#447)', () => {
 
   describe('PUT /polizas/{id}', () => {
     const actualizar = (polizaId: number, body: any = {}, token = 'abogado') =>
-      service.actualizarPoliza(polizaId, { numero_poliza: 'P-2', usuario_rol: ABOGADO, ...body }, `Bearer ${token}`);
+      service.actualizarPoliza(
+        polizaId,
+        { numero_poliza: 'P-2', usuario_rol: ABOGADO, ...body },
+        `Bearer ${token}`,
+      );
 
     it('edita en REGISTRADA y DEVUELTA, y responde 409 en EN_REVISION_JEFE', async () => {
       const id = (await crear()).Data.id;
-      await expect(actualizar(id)).resolves.toMatchObject({ Status: 200, Data: { numero_poliza: 'P-2' } });
+      await expect(actualizar(id)).resolves.toMatchObject({
+        Status: 200,
+        Data: { numero_poliza: 'P-2' },
+      });
       await enviar(id);
       const r = await rechazo(actualizar(id, { numero_poliza: 'P-3' }), 409);
       expect(r.Message).toContain('EN_REVISION_JEFE');
       expect(crud.polizas.get(id).numero_poliza).toBe('P-2');
       await devolver(id);
-      await expect(actualizar(id, { numero_poliza: 'P-4' })).resolves.toMatchObject({ Status: 200 });
+      await expect(
+        actualizar(id, { numero_poliza: 'P-4' }),
+      ).resolves.toMatchObject({ Status: 200 });
     });
 
     it('edita una póliza anterior al flujo (sin estado)', async () => {
       crud.conPoliza(600, CONTRATO);
       await expect(actualizar(600)).resolves.toMatchObject({ Status: 200 });
-      expect(crud.polizas.get(600).contrato_general_id).toEqual({ id: CONTRATO });
+      expect(crud.polizas.get(600).contrato_general_id).toEqual({
+        id: CONTRATO,
+      });
     });
 
     it('401 sin token', async () => {
       crud.conPoliza(600, CONTRATO);
-      await rechazo(service.actualizarPoliza(600, { usuario_rol: ABOGADO }, undefined), 401);
+      await rechazo(
+        service.actualizarPoliza(600, { usuario_rol: ABOGADO }, undefined),
+        401,
+      );
     });
 
     it('403 para el jefe y para otra unidad', async () => {
       crud.conPoliza(600, CONTRATO);
       await rechazo(actualizar(600, { usuario_rol: JEFE }, 'jefe'), 403);
-      await rechazo(actualizar(600, { usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD' }, 'abogado-idexud'), 403);
+      await rechazo(
+        actualizar(
+          600,
+          { usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD' },
+          'abogado-idexud',
+        ),
+        403,
+      );
     });
 
     it('400 sin usuario_rol o al cambiar el contrato', async () => {
       crud.conPoliza(600, CONTRATO);
       await rechazo(actualizar(600, { usuario_rol: undefined }), 400);
       await rechazo(actualizar(600, { contrato_general_id: 99 }), 400);
-      await expect(actualizar(600, { contrato_general_id: CONTRATO })).resolves.toMatchObject({ Status: 200 });
+      await expect(
+        actualizar(600, { contrato_general_id: CONTRATO }),
+      ).resolves.toMatchObject({ Status: 200 });
     });
 
     it('404 si la póliza no existe', async () => {
@@ -461,7 +617,14 @@ describe('EstadosPolizaService (#447)', () => {
       const r = await consultar(700);
       expect(r).toMatchObject({
         Status: 200,
-        Data: { poliza_id: 700, contrato_general_id: CONTRATO, unidad_ejecutora_id: RECTORIA, estado: null, historial: [], acciones: [] },
+        Data: {
+          poliza_id: 700,
+          contrato_general_id: CONTRATO,
+          unidad_ejecutora_id: RECTORIA,
+          estado: null,
+          historial: [],
+          acciones: [],
+        },
       });
     });
 
@@ -474,7 +637,9 @@ describe('EstadosPolizaService (#447)', () => {
 
     it('el abogado de IDEXUD no ve acciones sobre una póliza de Rectoría', async () => {
       crud.conPoliza(700, CONTRATO).conEstadoPoliza(700, REGISTRADA);
-      expect((await consultar(700, 'abogado-idexud')).Data.acciones).toEqual([]);
+      expect((await consultar(700, 'abogado-idexud')).Data.acciones).toEqual(
+        [],
+      );
     });
 
     it('401 sin token; 404 si no existe; 500 sin configuración', async () => {
