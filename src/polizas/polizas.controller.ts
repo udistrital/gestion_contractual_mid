@@ -88,13 +88,15 @@ export class PolizasController {
 
   @Post()
   @ApiOperation({
-    summary: 'Registra una póliza y su estado REGISTRADA (#447, Rectoría)',
+    summary:
+      'Registra una póliza; en Rectoría, con su estado POR_REGISTRAR_ACTA (#447)',
     description:
-      'Valida el token, que usuario_rol sea del usuario y pueda registrar pólizas, que la ' +
-      'unidad ejecutora del contrato tenga el flujo y esté autorizada, y que el contrato esté ' +
-      'en MINUTA_APROBADA (6817). Crea la póliza en gestion_contractual_crud y registra ' +
-      'REGISTRADA; si el estado no se registra, desactiva la póliza (borrado lógico) y ' +
-      'responde 502.',
+      'Valida el token, que usuario_rol sea del usuario y registre pólizas en la unidad ' +
+      'ejecutora del contrato (abogado de Rectoría o de IDEXUD) y que esa unidad esté ' +
+      'autorizada. En Rectoría exige el contrato en MINUTA_APROBADA (6817), crea la póliza y ' +
+      'registra POR_REGISTRAR_ACTA; si el estado no se registra, desactiva la póliza (borrado ' +
+      'lógico) y responde 502. En IDEXUD solo crea la póliza (Data.estado null), sin estados ' +
+      'ni variables POLIZA_*.',
   })
   @ApiHeader(HEADER_AUTORIZACION)
   @ApiBody({
@@ -119,7 +121,8 @@ export class PolizasController {
   })
   @ApiResponse({
     status: 201,
-    description: 'Póliza creada en REGISTRADA (Data.estado)',
+    description:
+      'Póliza creada; Data.estado es POR_REGISTRAR_ACTA en Rectoría y null en IDEXUD',
   })
   @ApiResponse({ status: 400, description: 'Cuerpo inválido (MID o CRUD)' })
   @ApiResponse({
@@ -134,11 +137,12 @@ export class PolizasController {
   @ApiResponse({ status: 404, description: 'El contrato no existe' })
   @ApiResponse({
     status: 422,
-    description: 'Contrato fuera de MINUTA_APROBADA o unidad sin este flujo',
+    description:
+      'Contrato de Rectoría fuera de MINUTA_APROBADA o unidad sin registro de pólizas',
   })
   @ApiResponse({
     status: 500,
-    description: 'Faltan las variables POLIZA_ESTADO_*_ID',
+    description: 'Rectoría: faltan las variables POLIZA_ESTADO_*_ID',
   })
   @ApiResponse({
     status: 502,
@@ -159,11 +163,13 @@ export class PolizasController {
 
   @Put(':id')
   @ApiOperation({
-    summary: 'Actualiza una póliza que no esté en revisión (#447)',
+    summary: 'Actualiza una póliza editable (#447)',
     description:
-      'Valida el token, que usuario_rol sea del usuario y pueda editar pólizas, y la unidad ' +
-      'ejecutora del contrato. Responde 409 si la póliza está en EN_REVISION_JEFE. Las ' +
-      'pólizas sin estado (anteriores al flujo) se pueden editar. No permite cambiar el contrato.',
+      'Valida el token, que usuario_rol sea del usuario y edite pólizas en la unidad ' +
+      'ejecutora del contrato, y que esa unidad esté autorizada. En Rectoría solo se edita en ' +
+      'POR_REGISTRAR_ACTA, REGISTRADA o RECHAZADA (409 en los demás); una póliza sin estados ' +
+      'se toma como POR_REGISTRAR_ACTA si el contrato está en MINUTA_APROBADA. En IDEXUD, sin ' +
+      'estados. No permite cambiar el contrato.',
   })
   @ApiParam({ name: 'id', type: 'number', description: 'ID de la póliza' })
   @ApiHeader(HEADER_AUTORIZACION)
@@ -198,12 +204,12 @@ export class PolizasController {
   @ApiResponse({ status: 404, description: 'Póliza no encontrada' })
   @ApiResponse({
     status: 409,
-    description: 'La póliza está en revisión del jefe',
+    description: 'La póliza no está en un estado editable',
   })
-  @ApiResponse({ status: 422, description: 'Unidad sin este flujo' })
+  @ApiResponse({ status: 422, description: 'Unidad sin registro de pólizas' })
   @ApiResponse({
     status: 500,
-    description: 'Faltan las variables POLIZA_ESTADO_*_ID',
+    description: 'Rectoría: faltan las variables POLIZA_ESTADO_*_ID',
   })
   @ApiResponse({
     status: 502,

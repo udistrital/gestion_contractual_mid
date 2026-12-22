@@ -9,20 +9,25 @@ import { EVENTOS, ROLES } from '../contrato-general/maquina-estados';
  * flujo. Reutiliza sus roles, sus eventos y el mismo criterio de validación (unidad →
  * estado → rol), que el servicio traduce a 422, 409 y 403.
  *
- * Primera parte: solo Rectoría, con registrar, enviar-a-jefe y devolver. Aprobar, la
- * revisión del supervisor y el regreso al contratista faltan por definir: se agregan como
- * filas nuevas (y sus estados en `CODIGOS_ESTADO_POLIZA`).
+ * Ajustada con las observaciones del analista en el comentario 7933416103: estado inicial
+ * POR_REGISTRAR_ACTA, estados de aprobación por actor y RECHAZADA (antes DEVUELTA), que
+ * vuelve al abogado. Solo Rectoría. El regreso del contrato al contratista no se incluye.
  *
- * Las filas usan códigos y no ids: los estados aún no existen en Parámetros y sus ids se
- * leen de la configuración de cada ambiente (ver `configuracion-estados-poliza.ts`).
+ * Las filas usan códigos y actores, no ids ni nombres de rol fijos: los estados aún no
+ * existen en Parámetros y el rol del supervisor no está definido; ambos se leen de la
+ * configuración de cada ambiente (ver `configuracion-estados-poliza.ts`).
  */
 
 const { UNIDADES_EJECUTORAS: UE } = environment;
 
 export const CODIGOS_ESTADO_POLIZA = [
+  'POR_REGISTRAR_ACTA',
   'REGISTRADA',
   'EN_REVISION_JEFE',
-  'DEVUELTA',
+  'ACTA_APROBADA_JEFE',
+  'EN_REVISION_SUPERVISOR',
+  'ACTA_APROBADA_SUPERVISOR',
+  'RECHAZADA',
 ] as const;
 
 export type CodigoEstadoPoliza = (typeof CODIGOS_ESTADO_POLIZA)[number];
@@ -30,17 +35,34 @@ export type CodigoEstadoPoliza = (typeof CODIGOS_ESTADO_POLIZA)[number];
 export const EVENTOS_POLIZA = {
   /** Ocurre solo al crear la póliza (POST /polizas). */
   REGISTRAR: EVENTOS.REGISTRAR,
+  REGISTRAR_ACTA: 'registrar-acta',
   ENVIAR_A_JEFE: EVENTOS.ENVIAR_A_JEFE,
-  DEVOLVER: 'devolver',
+  APROBAR: EVENTOS.APROBAR,
+  RECHAZAR: EVENTOS.RECHAZAR,
 } as const;
 
 export type EventoPoliza = (typeof EVENTOS_POLIZA)[keyof typeof EVENTOS_POLIZA];
 
 /** Eventos que acepta POST /polizas/estados. */
 export const EVENTOS_CAMBIO_ESTADO_POLIZA: ReadonlyArray<EventoPoliza> = [
+  EVENTOS_POLIZA.REGISTRAR_ACTA,
   EVENTOS_POLIZA.ENVIAR_A_JEFE,
-  EVENTOS_POLIZA.DEVOLVER,
+  EVENTOS_POLIZA.APROBAR,
+  EVENTOS_POLIZA.RECHAZAR,
 ];
+
+/**
+ * Quién ejecuta la transición. Abogado y jefe se validan por rol y unidad ejecutora; el
+ * supervisor, por su rol (configurable) y por ser el supervisor principal del contrato.
+ */
+export type ActorPoliza = 'abogado' | 'jefe' | 'supervisor';
+
+/** Qué hace la transición con el acta en documento_contrato. */
+export type ManejoActa =
+  /** Registra el acta recibida y desactiva las anteriores. */
+  | 'reemplazar'
+  /** Exige que la póliza tenga un acta activa. */
+  | 'exigir-activa';
 
 export interface TransicionPoliza {
   /** Estados de origen; `null` cuando la transición crea el primer estado de la póliza. */
@@ -48,36 +70,73 @@ export interface TransicionPoliza {
   evento: EventoPoliza;
   /** Actividad del diagrama BPMN (#411). */
   actividad: string;
-  /** Roles autorizados. */
-  roles: string[];
+  actor: ActorPoliza;
   destino: CodigoEstadoPoliza;
+  /**
+   * Estado que el MID registra enseguida, sin otra acción (ACTA_APROBADA_JEFE →
+   * EN_REVISION_SUPERVISOR).
+   */
+  siguiente?: CodigoEstadoPoliza;
   requiereMotivo?: boolean;
-  /** El evento registra el acta firmada en documento_contrato. */
-  requiereDocumento?: boolean;
+  acta?: ManejoActa;
 }
 
 const TRANSICIONES_POLIZA_RECTORIA: TransicionPoliza[] = [
   {
     origen: [null],
     evento: EVENTOS_POLIZA.REGISTRAR,
-    actividad: 'Registrar póliza y generar acta de aprobación',
-    roles: [ROLES.ABOGADO_RECTORIA],
-    destino: 'REGISTRADA',
+    actividad: 'Registrar póliza',
+    actor: 'abogado',
+    destino: 'POR_REGISTRAR_ACTA',
   },
   {
-    origen: ['REGISTRADA', 'DEVUELTA'],
+    origen: ['POR_REGISTRAR_ACTA', 'RECHAZADA'],
+    evento: EVENTOS_POLIZA.REGISTRAR_ACTA,
+    actividad: 'Cargar acta de aprobación firmada por el abogado',
+    actor: 'abogado',
+    destino: 'REGISTRADA',
+    acta: 'reemplazar',
+  },
+  {
+    origen: ['REGISTRADA'],
     evento: EVENTOS_POLIZA.ENVIAR_A_JEFE,
-    actividad: 'Firmar acta y enviar a revisión del jefe',
-    roles: [ROLES.ABOGADO_RECTORIA],
+    actividad: 'Enviar acta a revisión del jefe',
+    actor: 'abogado',
     destino: 'EN_REVISION_JEFE',
-    requiereDocumento: true,
+    acta: 'exigir-activa',
+  },
+  {
+    // Desde ACTA_APROBADA_JEFE, el mismo evento completa el paso a EN_REVISION_SUPERVISOR
+    // que no se pudo registrar, sin volver a escribir el acta ni ACTA_APROBADA_JEFE.
+    origen: ['EN_REVISION_JEFE', 'ACTA_APROBADA_JEFE'],
+    evento: EVENTOS_POLIZA.APROBAR,
+    actividad: 'Aprobar y cargar acta firmada por el abogado y el jefe',
+    actor: 'jefe',
+    destino: 'ACTA_APROBADA_JEFE',
+    siguiente: 'EN_REVISION_SUPERVISOR',
+    acta: 'reemplazar',
+  },
+  {
+    origen: ['EN_REVISION_SUPERVISOR'],
+    evento: EVENTOS_POLIZA.APROBAR,
+    actividad: 'Revisar y aprobar acta',
+    actor: 'supervisor',
+    destino: 'ACTA_APROBADA_SUPERVISOR',
   },
   {
     origen: ['EN_REVISION_JEFE'],
-    evento: EVENTOS_POLIZA.DEVOLVER,
-    actividad: 'Revisar acta y devolver con observaciones',
-    roles: [ROLES.JEFE_RECTORIA],
-    destino: 'DEVUELTA',
+    evento: EVENTOS_POLIZA.RECHAZAR,
+    actividad: 'Rechazar acta con observaciones',
+    actor: 'jefe',
+    destino: 'RECHAZADA',
+    requiereMotivo: true,
+  },
+  {
+    origen: ['EN_REVISION_SUPERVISOR'],
+    evento: EVENTOS_POLIZA.RECHAZAR,
+    actividad: 'Rechazar acta con observaciones',
+    actor: 'supervisor',
+    destino: 'RECHAZADA',
     requiereMotivo: true,
   },
 ];
@@ -88,12 +147,27 @@ export const TRANSICIONES_POLIZA: {
   [UE.RECTORIA]: TRANSICIONES_POLIZA_RECTORIA,
 };
 
+/** Roles fijos de abogado y jefe por unidad (el del supervisor es configurable). */
+const ROLES_POR_ACTOR: {
+  [unidadEjecutora: number]: Record<Exclude<ActorPoliza, 'supervisor'>, string>;
+} = {
+  [UE.RECTORIA]: { abogado: ROLES.ABOGADO_RECTORIA, jefe: ROLES.JEFE_RECTORIA },
+};
+
 /**
- * Estados en los que la póliza no se puede editar (PUT /polizas/{id}): está en manos de
- * quien la revisa. Las pólizas sin estado (anteriores al flujo) se pueden editar.
+ * Roles que registran y editan pólizas (POST y PUT /polizas) por unidad. IDEXUD no tiene
+ * el flujo del acta, pero conserva el registro y la edición de sus pólizas.
  */
-export const ESTADOS_POLIZA_SIN_EDICION: ReadonlyArray<CodigoEstadoPoliza> = [
-  'EN_REVISION_JEFE',
+export const ROLES_REGISTRO_POLIZA: { [unidadEjecutora: number]: string[] } = {
+  [UE.RECTORIA]: [ROLES.ABOGADO_RECTORIA],
+  [UE.IDEXUD]: [ROLES.ABOGADO_IDEXUD],
+};
+
+/** Estados en los que la póliza se puede editar (PUT /polizas/{id}). */
+export const ESTADOS_POLIZA_EDITABLES: ReadonlyArray<CodigoEstadoPoliza> = [
+  'POR_REGISTRAR_ACTA',
+  'REGISTRADA',
+  'RECHAZADA',
 ];
 
 /** Indica si la unidad ejecutora tiene el flujo del acta de póliza. */
@@ -101,11 +175,28 @@ export function tieneFlujoPoliza(unidadEjecutora: number): boolean {
   return (TRANSICIONES_POLIZA[unidadEjecutora] ?? []).length > 0;
 }
 
-/** Roles que registran la póliza en la unidad: los mismos que pueden editarla. */
-export function rolesQueRegistran(unidadEjecutora: number): string[] {
-  return (TRANSICIONES_POLIZA[unidadEjecutora] ?? [])
-    .filter((t) => t.evento === EVENTOS_POLIZA.REGISTRAR)
-    .flatMap((t) => t.roles);
+/**
+ * Rol que corresponde al actor en la unidad; `null` si no está definido (el supervisor sin
+ * `rolSupervisor` configurado).
+ */
+export function rolDelActor(
+  unidadEjecutora: number,
+  actor: ActorPoliza,
+  rolSupervisor: string | null,
+): string | null {
+  if (actor === 'supervisor') return rolSupervisor;
+  return ROLES_POR_ACTOR[unidadEjecutora]?.[actor] ?? null;
+}
+
+/** Transiciones con ese evento desde el estado actual (las de cualquier actor). */
+export function transicionesDesde(
+  unidadEjecutora: number,
+  actual: CodigoEstadoPoliza | null,
+  evento: string,
+): TransicionPoliza[] {
+  return (TRANSICIONES_POLIZA[unidadEjecutora] ?? []).filter(
+    (t) => t.evento === evento && t.origen.includes(actual),
+  );
 }
 
 export type ValidacionEventoPoliza =
@@ -118,41 +209,62 @@ export type ValidacionEventoPoliza =
  * - `unidad`: la unidad ejecutora no tiene este flujo.
  * - `estado`: desde el estado actual no hay una fila con ese evento (no permitido o
  *   repetido: la póliza cambió de estado antes de esta solicitud).
- * - `rol`: la fila existe, pero el rol no está autorizado.
+ * - `rol`: la fila existe, pero el rol no corresponde a su actor. Si el rol tiene ese evento
+ *   desde otro estado, se informa `estado` (acción repetida o fuera de turno).
  */
 export function validarEventoPoliza(
   unidadEjecutora: number,
   actual: CodigoEstadoPoliza | null,
   evento: string,
   rol: string,
+  rolSupervisor: string | null = null,
 ): ValidacionEventoPoliza {
-  const filas = TRANSICIONES_POLIZA[unidadEjecutora] ?? [];
-  if (filas.length === 0) return { permitido: false, motivo: 'unidad' };
-
-  const candidatas = filas.filter(
-    (t) => t.evento === evento && t.origen.includes(actual),
-  );
+  if (!tieneFlujoPoliza(unidadEjecutora)) {
+    return { permitido: false, motivo: 'unidad' };
+  }
+  const candidatas = transicionesDesde(unidadEjecutora, actual, evento);
   if (candidatas.length === 0) return { permitido: false, motivo: 'estado' };
 
-  const transicion = candidatas.find((t) => t.roles.includes(rol));
-  return transicion
-    ? { permitido: true, transicion }
-    : { permitido: false, motivo: 'rol' };
+  const transicion = candidatas.find(
+    (t) => rolDelActor(unidadEjecutora, t.actor, rolSupervisor) === rol,
+  );
+  if (transicion) return { permitido: true, transicion };
+
+  // El rol tiene ese evento desde otro estado: es una acción repetida o fuera de turno
+  // (p. ej. el jefe que repite aprobar cuando la póliza ya está con el supervisor).
+  const enOtroEstado = TRANSICIONES_POLIZA[unidadEjecutora].some(
+    (t) =>
+      t.evento === evento &&
+      rolDelActor(unidadEjecutora, t.actor, rolSupervisor) === rol,
+  );
+  return { permitido: false, motivo: enOtroEstado ? 'estado' : 'rol' };
+}
+
+/** Indica si el rol es el de abogado o jefe de la unidad (no necesita el del supervisor). */
+export function esRolFijo(unidadEjecutora: number, rol: string): boolean {
+  return Object.values(ROLES_POR_ACTOR[unidadEjecutora] ?? {}).includes(rol);
 }
 
 /**
  * Transiciones que un usuario con `roles` puede ejecutar desde `actual` por
- * POST /polizas/estados (sin registrar, que ocurre al crear la póliza).
+ * POST /polizas/estados (sin registrar, que ocurre al crear la póliza), limitadas a los
+ * actores que el servicio ya verificó para ese usuario.
  */
 export function accionesPermitidasPoliza(
   unidadEjecutora: number,
   actual: CodigoEstadoPoliza | null,
   roles: string[],
+  actores: ReadonlyArray<ActorPoliza>,
+  rolSupervisor: string | null = null,
 ): TransicionPoliza[] {
-  return (TRANSICIONES_POLIZA[unidadEjecutora] ?? []).filter(
-    (t) =>
+  return (TRANSICIONES_POLIZA[unidadEjecutora] ?? []).filter((t) => {
+    const rol = rolDelActor(unidadEjecutora, t.actor, rolSupervisor);
+    return (
       EVENTOS_CAMBIO_ESTADO_POLIZA.includes(t.evento) &&
       t.origen.includes(actual) &&
-      t.roles.some((rol) => roles.includes(rol)),
-  );
+      actores.includes(t.actor) &&
+      rol !== null &&
+      roles.includes(rol)
+    );
+  });
 }

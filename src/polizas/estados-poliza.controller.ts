@@ -51,9 +51,12 @@ export class EstadosPolizaController {
     summary:
       'Estado actual, historial y acciones permitidas de la póliza (#447)',
     description:
-      'Una póliza sin estados (registrada antes del flujo) responde 200 con estado null, ' +
-      'historial vacío y sin acciones. Las acciones dependen de los roles del token y de la ' +
-      'unidad ejecutora del contrato; un usuario sin unidad autorizada no recibe acciones.',
+      'Devuelve estado, historial, acta vigente y acciones del usuario. Una póliza de Rectoría ' +
+      'sin estados y con el contrato en MINUTA_APROBADA se toma como POR_REGISTRAR_ACTA ' +
+      '(estado.inferido true, historial vacío); sin estados y con el contrato en otro estado, ' +
+      'estado null. Una póliza de una unidad sin el flujo (IDEXUD) responde flujo false sin ' +
+      'estados. Las acciones dependen de los roles del token y de la unidad ejecutora del ' +
+      'contrato; las del supervisor no se ofrecen mientras estén bloqueadas.',
   })
   @ApiQuery(QUERY_POLIZA_ID)
   @ApiHeader(HEADER_AUTORIZACION)
@@ -88,12 +91,17 @@ export class EstadosPolizaController {
     summary:
       'Registra un evento del acta de aprobación de póliza (#447, Rectoría)',
     description:
-      'Eventos: enviar-a-jefe (abogado, desde REGISTRADA o DEVUELTA, con el acta firmada en ' +
-      'documento) y devolver (jefe, desde EN_REVISION_JEFE, con motivo). registrar ocurre solo ' +
-      'en POST /polizas. Al enviar al jefe registra el acta en documento_contrato ' +
-      '(entidad_tipo poliza), luego el estado y por último desactiva las actas anteriores: la ' +
-      'póliza nunca queda en revisión sin acta. Si no se pueden desactivar las anteriores, ' +
-      'responde 201 y las lista en actas_sin_desactivar.',
+      'Eventos (Rectoría): registrar-acta (abogado, desde POR_REGISTRAR_ACTA o RECHAZADA, con ' +
+      'documento: el acta firmada); enviar-a-jefe (abogado, desde REGISTRADA, exige un acta ' +
+      'activa, sin documento); aprobar del jefe (desde EN_REVISION_JEFE, con documento: el acta ' +
+      'con las dos firmas; registra ACTA_APROBADA_JEFE y enseguida EN_REVISION_SUPERVISOR); ' +
+      'aprobar del supervisor (desde EN_REVISION_SUPERVISOR, sin documento); rechazar (jefe o ' +
+      'supervisor según el estado, con motivo). registrar ocurre solo en POST /polizas. El acta ' +
+      'nueva se registra antes del estado y las anteriores se desactivan después: la póliza ' +
+      'nunca queda en revisión sin acta. Si falla EN_REVISION_SUPERVISOR, responde 502 y la ' +
+      'póliza queda en ACTA_APROBADA_JEFE: repetir aprobar completa solo ese paso. Las acciones ' +
+      'del supervisor están bloqueadas (403) hasta definir cómo identificar al supervisor ' +
+      'principal del contrato.',
   })
   @ApiQuery(QUERY_POLIZA_ID)
   @ApiHeader(HEADER_AUTORIZACION)
@@ -102,7 +110,7 @@ export class EstadosPolizaController {
   @ApiResponse({
     status: 400,
     description:
-      'Cuerpo inválido, evento no aceptado, sin motivo o sin documento',
+      'Cuerpo inválido, evento no aceptado, motivo o documento faltante o que no aplica',
   })
   @ApiResponse({
     status: 401,
@@ -111,7 +119,7 @@ export class EstadosPolizaController {
   @ApiResponse({
     status: 403,
     description:
-      'Rol ajeno al usuario, rol no autorizado o unidad no autorizada',
+      'Rol ajeno al usuario, rol no autorizado, unidad no autorizada o acción del supervisor bloqueada',
   })
   @ApiResponse({
     status: 404,
@@ -120,19 +128,22 @@ export class EstadosPolizaController {
   @ApiResponse({
     status: 409,
     description:
-      'El estado actual no permite el evento (no permitido o repetido)',
+      'El estado actual no permite el evento (no permitido o repetido) o enviar-a-jefe sin acta activa',
   })
   @ApiResponse({
     status: 422,
-    description: 'La unidad ejecutora no tiene este flujo',
+    description: 'La unidad ejecutora no tiene este flujo (IDEXUD)',
   })
   @ApiResponse({
     status: 500,
-    description: 'Faltan POLIZA_ESTADO_*_ID o POLIZA_TIPO_DOCUMENTO_ACTA_ID',
+    description:
+      'Faltan POLIZA_ESTADO_*_ID, POLIZA_TIPO_DOCUMENTO_ACTA_ID o, en acciones del supervisor, POLIZA_ROL_SUPERVISOR',
   })
   @ApiResponse({
     status: 502,
-    description: 'Falla de gestion_contractual_crud o de la autenticación',
+    description:
+      'Falla de gestion_contractual_crud o de la autenticación; en aprobar del jefe, también si ' +
+      'quedó en ACTA_APROBADA_JEFE sin pasar a EN_REVISION_SUPERVISOR (repetir aprobar)',
   })
   registrar(
     @Query('poliza_id', PolizaIdPipe) polizaId: number,

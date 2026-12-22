@@ -9,6 +9,10 @@ import {
   IsPositive,
   IsString,
   MaxLength,
+  Validate,
+  ValidationArguments,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -22,6 +26,23 @@ export const MAXIMO_MOTIVO = 250;
 export const MAXIMO_DOCUMENTO_ENLACE = 50;
 export const MAXIMO_USUARIO_ROL = 40;
 
+/** Eventos que no reciben documento. */
+const EVENTOS_SIN_DOCUMENTO: string[] = [
+  EVENTOS_POLIZA.ENVIAR_A_JEFE,
+  EVENTOS_POLIZA.RECHAZAR,
+];
+
+@ValidatorConstraint({ name: 'documentoPermitido' })
+class DocumentoPermitido implements ValidatorConstraintInterface {
+  validate(_valor: unknown, args: ValidationArguments): boolean {
+    return !EVENTOS_SIN_DOCUMENTO.includes((args.object as any).evento);
+  }
+
+  defaultMessage(): string {
+    return 'documento no aplica para enviar-a-jefe ni rechazar';
+  }
+}
+
 /** Acta firmada, ya cargada en el gestor documental. */
 export class DocumentoActaPolizaDto {
   @ApiProperty({
@@ -33,7 +54,8 @@ export class DocumentoActaPolizaDto {
   documento_id: number;
 
   @ApiProperty({
-    example: 'f3a1c2d4-…',
+    example: '3f2c8a90-5d1e-4b7a-9c61-2a8e0f4d7b13',
+    maxLength: MAXIMO_DOCUMENTO_ENLACE,
     description: 'Enlace (uuid) del documento en el gestor documental',
   })
   @IsString()
@@ -45,12 +67,12 @@ export class DocumentoActaPolizaDto {
 export class RegistrarEstadoPolizaDto {
   @ApiProperty({
     enum: EVENTOS_CAMBIO_ESTADO_POLIZA,
-    example: EVENTOS_POLIZA.ENVIAR_A_JEFE,
+    example: EVENTOS_POLIZA.REGISTRAR_ACTA,
     description:
       'registrar no se acepta aquí: ocurre al crear la póliza (POST /polizas)',
   })
   @IsIn(EVENTOS_CAMBIO_ESTADO_POLIZA, {
-    message: `evento debe ser ${EVENTOS_CAMBIO_ESTADO_POLIZA.join(' o ')}; registrar ocurre en POST /polizas`,
+    message: `evento debe ser ${EVENTOS_CAMBIO_ESTADO_POLIZA.join(', ')}; registrar ocurre en POST /polizas`,
   })
   evento: string;
 
@@ -66,26 +88,29 @@ export class RegistrarEstadoPolizaDto {
   usuario_rol: string;
 
   @ApiPropertyOptional({
-    description: 'Obligatorio en devolver',
+    description: 'Obligatorio en rechazar',
     maxLength: MAXIMO_MOTIVO,
   })
   @ValidateIf(
-    (o) => o.evento === EVENTOS_POLIZA.DEVOLVER || o.motivo !== undefined,
+    (o) => o.evento === EVENTOS_POLIZA.RECHAZAR || o.motivo !== undefined,
   )
   @IsString()
-  @IsNotEmpty({ message: 'motivo es obligatorio para devolver' })
+  @IsNotEmpty({ message: 'motivo es obligatorio para rechazar' })
   @MaxLength(MAXIMO_MOTIVO)
   motivo?: string;
 
   @ApiPropertyOptional({
     type: DocumentoActaPolizaDto,
-    description: 'Obligatorio en enviar-a-jefe: el acta firmada por el abogado',
+    description:
+      'Acta firmada. Obligatorio en registrar-acta (firma del abogado) y en aprobar del jefe ' +
+      '(firmas del abogado y del jefe); no se envía en enviar-a-jefe, rechazar ni aprobar del supervisor',
   })
   @ValidateIf(
     (o) =>
-      o.evento === EVENTOS_POLIZA.ENVIAR_A_JEFE || o.documento !== undefined,
+      o.evento === EVENTOS_POLIZA.REGISTRAR_ACTA || o.documento !== undefined,
   )
-  @IsDefined({ message: 'documento es obligatorio para enviar-a-jefe' })
+  @IsDefined({ message: 'documento es obligatorio para registrar-acta' })
+  @Validate(DocumentoPermitido)
   @IsObject()
   @ValidateNested()
   @Type(() => DocumentoActaPolizaDto)

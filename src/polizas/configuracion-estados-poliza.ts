@@ -11,13 +11,20 @@ import {
  * código. Si falta una, las operaciones del flujo responden 500 con el nombre de la variable.
  */
 export const VARIABLES_ESTADO_POLIZA: Record<CodigoEstadoPoliza, string> = {
+  POR_REGISTRAR_ACTA: 'POLIZA_ESTADO_POR_REGISTRAR_ACTA_ID',
   REGISTRADA: 'POLIZA_ESTADO_REGISTRADA_ID',
   EN_REVISION_JEFE: 'POLIZA_ESTADO_EN_REVISION_JEFE_ID',
-  DEVUELTA: 'POLIZA_ESTADO_DEVUELTA_ID',
+  ACTA_APROBADA_JEFE: 'POLIZA_ESTADO_ACTA_APROBADA_JEFE_ID',
+  EN_REVISION_SUPERVISOR: 'POLIZA_ESTADO_EN_REVISION_SUPERVISOR_ID',
+  ACTA_APROBADA_SUPERVISOR: 'POLIZA_ESTADO_ACTA_APROBADA_SUPERVISOR_ID',
+  RECHAZADA: 'POLIZA_ESTADO_RECHAZADA_ID',
 };
 
 export const VARIABLE_TIPO_DOCUMENTO_ACTA_POLIZA =
   'POLIZA_TIPO_DOCUMENTO_ACTA_ID';
+
+/** Rol del supervisor que revisa el acta: aún no está definido (#447). */
+export const VARIABLE_ROL_SUPERVISOR_POLIZA = 'POLIZA_ROL_SUPERVISOR';
 
 export type IdsEstadoPoliza = Record<CodigoEstadoPoliza, number>;
 
@@ -95,4 +102,22 @@ export function codigoEstadoPoliza(
     CODIGOS_ESTADO_POLIZA.find((codigo) => ids[codigo] === estadoParametroId) ??
     null
   );
+}
+
+/** Rol del supervisor, o `null` si la variable no está configurada. */
+export function leerRolSupervisorPoliza(config: ConfigService): string | null {
+  const valor = String(config.get(VARIABLE_ROL_SUPERVISOR_POLIZA) ?? '').trim();
+  return valor || null;
+}
+
+/** Rol del supervisor; 500 si falta (solo lo piden las acciones del supervisor). */
+export function exigirRolSupervisorPoliza(config: ConfigService): string {
+  const rol = leerRolSupervisorPoliza(config);
+  if (!rol) {
+    throw errorConfiguracion(
+      [VARIABLE_ROL_SUPERVISOR_POLIZA],
+      'configure el nombre del rol del supervisor que revisa el acta',
+    );
+  }
+  return rol;
 }
