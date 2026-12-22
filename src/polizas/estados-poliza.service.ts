@@ -32,6 +32,7 @@ import {
   ActorPoliza,
   CodigoEstadoPoliza,
   esRolFijo,
+  rolDelActor,
   ESTADOS_POLIZA_EDITABLES,
   EVENTOS_POLIZA,
   ROLES_REGISTRO_POLIZA,
@@ -590,6 +591,8 @@ export class EstadosPolizaService {
         evento: t.evento,
         actividad: t.actividad,
         actor: t.actor,
+        // Rol que el MF envía como usuario_rol: así no copia la tabla de roles.
+        rol: rolDelActor(pc.unidad, t.actor, rolSupervisor),
         destino: t.destino,
         ...(t.siguiente && { siguiente: t.siguiente }),
         requiere_motivo: !!t.requiereMotivo,

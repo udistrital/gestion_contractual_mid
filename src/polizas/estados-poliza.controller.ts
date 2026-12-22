@@ -56,7 +56,7 @@ export class EstadosPolizaController {
       '(estado.inferido true, historial vacío); sin estados y con el contrato en otro estado, ' +
       'estado null. Una póliza de una unidad sin el flujo (IDEXUD) responde flujo false sin ' +
       'estados. Las acciones dependen de los roles del token y de la unidad ejecutora del ' +
-      'contrato; las del supervisor se ofrecen solo al supervisor principal del contrato (el ' +
+      'contrato; cada acción trae el rol que se envía como usuario_rol. Las del supervisor se ofrecen solo al supervisor principal del contrato (el ' +
       'activo de menor id, comparando su documento con el del token). Si eso no se puede ' +
       'verificar (contrato sin supervisor, servicio caído), responde igual con un aviso.',
   })
