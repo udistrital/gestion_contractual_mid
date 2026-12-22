@@ -97,7 +97,7 @@ export class SupervisoresService {
           try {
             const supervisorDetalleResponse = validarRespuesta(
               await this.ordenadorSupervisorMid.get<SupervisorMIDResponse>(
-                `/supervisores/documento?documento=${supervisorBase.documento}`,
+                `/supervisores/documento/${supervisorBase.documento}`,
                 { reintentos: true },
               ),
             );
