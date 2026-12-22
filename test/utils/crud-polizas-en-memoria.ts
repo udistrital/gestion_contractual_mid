@@ -1,6 +1,6 @@
 /**
  * gestion_contractual_crud en memoria para las pruebas del flujo de pólizas (#447): contratos,
- * estados del contrato, pólizas, estados de póliza y documentos de contrato, con el formato
+ * estados del contrato, supervisores, pólizas, estados de póliza y documentos de contrato, con el formato
  * de consulta del CRUD (query=campo:valor, sortby, order, limit) y borrado lógico en DELETE.
  * Las pruebas unitarias lo usan detrás de un GestionContractualCrudService simulado; las e2e,
  * detrás de nock.
@@ -31,6 +31,7 @@ export class CrudPolizasEnMemoria {
   readonly polizas = new Map<number, any>();
   readonly estadosPoliza: any[] = [];
   readonly documentos: any[] = [];
+  readonly supervisores: any[] = [];
   readonly llamadas: Array<{ metodo: MetodoCrud; ruta: string; body?: any }> =
     [];
   fallas: FallaSimulada[] = [];
@@ -72,6 +73,23 @@ export class CrudPolizasEnMemoria {
         estado_parametro_id: estadoParametroId,
         usuario_id: 1,
         usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+      }),
+    );
+    return this;
+  }
+
+  /** Supervisor del contrato; el documento es numérico, como en supervisor_contrato. */
+  conSupervisor(
+    contratoId: number,
+    documento: number | null,
+    extra: Record<string, any> = {},
+  ): this {
+    this.supervisores.push(
+      this.fila({
+        contrato_general_id: { id: contratoId },
+        supervisor_id: documento,
+        documento,
+        ...extra,
       }),
     );
     return this;
@@ -172,6 +190,8 @@ export class CrudPolizasEnMemoria {
         return this.estadosPoliza;
       case 'documentos-contratos':
         return this.documentos;
+      case 'supervisores':
+        return this.supervisores;
       default:
         return null;
     }

@@ -32,7 +32,14 @@ const ROLES_POR_TOKEN: Record<string, string[]> = {
   abogado: [ABOGADO],
   jefe: [JEFE],
   supervisor: [ROL_SUPERVISOR_PRUEBA],
+  'supervisor-2': [ROL_SUPERVISOR_PRUEBA],
   'abogado-idexud': [ABOGADO_IDEXUD],
+};
+
+// Documentos ficticios que autenticacion_mid devuelve por token.
+const DOCUMENTO_POR_TOKEN: Record<string, string> = {
+  supervisor: '1000000001',
+  'supervisor-2': '1000000002',
 };
 
 const CONTRATO = 42;
@@ -95,7 +102,10 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     crud = new CrudPolizasEnMemoria()
       .conContrato(CONTRATO, RECTORIA, MINUTA_APROBADA)
       .conContrato(CONTRATO_IDEXUD, IDEXUD, BORRADOR)
-      .conContrato(CONTRATO_BORRADOR, RECTORIA, BORRADOR);
+      .conContrato(CONTRATO_BORRADOR, RECTORIA, BORRADOR)
+      // Contrato con dos supervisores: el principal es el de menor id.
+      .conSupervisor(CONTRATO, 1000000001)
+      .conSupervisor(CONTRATO, 1000000002);
 
     (['get', 'post', 'put', 'delete'] as MetodoCrud[]).forEach((metodo) =>
       nock('http://crud.test')
@@ -131,7 +141,10 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       .post('/v1/token/userRol')
       .reply((_uri, body: any) => [
         200,
-        { role: ROLES_POR_TOKEN[body.user] ?? [] },
+        {
+          role: ROLES_POR_TOKEN[body.user] ?? [],
+          documento: DOCUMENTO_POR_TOKEN[body.user],
+        },
       ]);
 
     await iniciar();
@@ -194,13 +207,13 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     request(servidor())
       .put(`/polizas/${polizaId}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ numero_poliza: 'P-2', usuario_rol: ABOGADO, ...body });
+      .send({ numero_poliza: 'P-2', ...abogado, ...body });
   const nuevaPoliza = async () =>
     (await crearPoliza().expect(201)).body.Data.id as number;
   const estadoActual = async (polizaId: number) =>
     (await consultar(polizaId).expect(200)).body.Data.estado.codigo;
 
-  it('recorrido completo con rechazo del jefe y reenvío, hasta la revisión del supervisor', async () => {
+  it('recorrido completo con rechazo del jefe y reenvío, hasta la aprobación del supervisor principal', async () => {
     const creada = await crearPoliza().expect(201);
     const id = creada.body.Data.id;
     expect(creada.body).toMatchObject({
@@ -231,7 +244,6 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       usuario_id: 7,
       usuario_rol: ABOGADO,
     });
-    await actualizar(id).expect(200);
     await enviar(id).expect(201);
     await actualizar(id).expect(409);
 
@@ -267,25 +279,76 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     expect(
       crud.documentos.filter((d) => d.activo).map((d) => d.documento_id),
     ).toEqual([170503]);
+
+    const paraSupervisor = await consultar(id, 'supervisor').expect(200);
+    expect(paraSupervisor.body.Data.acciones.map((a) => a.evento)).toEqual([
+      'aprobar',
+      'rechazar',
+    ]);
+    const final = await evento(
+      id,
+      { evento: 'aprobar', ...supervisor },
+      'supervisor',
+    ).expect(201);
+    expect(final.body.Data.estado).toMatchObject({
+      codigo: 'ACTA_APROBADA_SUPERVISOR',
+      usuario_rol: ROL_SUPERVISOR_PRUEBA,
+    });
+    expect(
+      (await consultar(id, 'supervisor').expect(200)).body.Data.acciones,
+    ).toEqual([]);
+    await actualizar(id).expect(409);
   });
 
-  it('supervisor: sus acciones quedan bloqueadas aunque tenga el rol configurado', async () => {
+  it('supervisor: solo el principal (menor id) aprueba o rechaza; el rechazo vuelve al abogado', async () => {
     const id = await nuevaPoliza();
     await registrarActa(id).expect(201);
     await enviar(id).expect(201);
     await aprobarJefe(id).expect(201);
-    const res = await evento(
+
+    expect(
+      (await consultar(id, 'supervisor-2').expect(200)).body.Data.acciones,
+    ).toEqual([]);
+    const ajeno = await evento(
+      id,
+      { evento: 'aprobar', ...supervisor },
+      'supervisor-2',
+    ).expect(403);
+    expect(ajeno.body.Message).toContain('supervisor principal');
+
+    const rechazada = await evento(
+      id,
+      { evento: 'rechazar', ...supervisor, motivo: 'Falta la firma del jefe' },
+      'supervisor',
+    ).expect(201);
+    expect(rechazada.body.Data.estado).toMatchObject({
+      codigo: 'RECHAZADA',
+      motivo: 'Falta la firma del jefe',
+    });
+    await registrarActa(id, 4).expect(201);
+
+    crud.supervisores.forEach((s) => (s.activo = false));
+    await enviar(id).expect(201);
+    await aprobarJefe(id, 5).expect(201);
+    const sinSupervisor = await evento(
       id,
       { evento: 'aprobar', ...supervisor },
       'supervisor',
-    ).expect(403);
-    expect(res.body.Message).toContain('supervisor principal');
-    await evento(
-      id,
-      { evento: 'rechazar', ...supervisor, motivo: 'x' },
-      'supervisor',
-    ).expect(403);
-    expect(await estadoActual(id)).toBe('EN_REVISION_SUPERVISOR');
+    ).expect(422);
+    expect(sinSupervisor.body.Message).toContain(
+      'no tiene un supervisor activo',
+    );
+
+    crud.supervisores.forEach((s) => (s.activo = true));
+    // Falla persistente: el cliente del CRUD reintenta las consultas.
+    crud.fallar({ metodo: 'get', recurso: 'supervisores', status: 500 });
+    await evento(id, { evento: 'aprobar', ...supervisor }, 'supervisor').expect(
+      502,
+    );
+    const conAviso = await consultar(id, 'supervisor').expect(200);
+    expect(conAviso.body.Data.acciones).toEqual([]);
+    expect(conAviso.body.Data.aviso).toContain('supervisores');
+    crud.fallas = [];
 
     await reiniciar(entornoSin('POLIZA_ROL_SUPERVISOR'));
     const sinRol = await evento(
@@ -295,6 +358,23 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     ).expect(500);
     expect(sinRol.body.Message).toContain('POLIZA_ROL_SUPERVISOR');
     await aprobarJefe(id).expect(409);
+    // Los reintentos del cliente del CRUD ante la falla simulada toman varios segundos.
+  }, 30000);
+
+  it('PUT en REGISTRADA: vuelve a POR_REGISTRAR_ACTA y desactiva el acta', async () => {
+    const id = await nuevaPoliza();
+    await registrarActa(id).expect(201);
+    const res = await actualizar(id, { numero_poliza: 'P-7' }).expect(200);
+    expect(res.body.Data).toMatchObject({
+      numero_poliza: 'P-7',
+      acta_desactualizada: true,
+      estado: { codigo: 'POR_REGISTRAR_ACTA' },
+    });
+    expect(crud.documentos.filter((d) => d.activo)).toEqual([]);
+    await enviar(id).expect(409);
+    await actualizar(id, { usuario_id: undefined }).expect(200);
+    await registrarActa(id, 2).expect(201);
+    await actualizar(id, { usuario_id: undefined }).expect(400);
   });
 
   it('aprobar del jefe: si falla la segunda escritura responde 502 y el reintento completa solo lo que falta', async () => {
@@ -600,6 +680,47 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       expect(crud.documentos.filter((d) => d.activo)).toEqual([]);
     });
 
+    it('al editar en REGISTRADA: estado, PUT y desactivar el acta', async () => {
+      const id = await nuevaPoliza();
+      await registrarActa(id).expect(201);
+      crud.fallar({
+        metodo: 'post',
+        recurso: 'estados-poliza',
+        status: 500,
+        veces: 1,
+      });
+      await actualizar(id, { numero_poliza: 'P-8' }).expect(502);
+      expect(await estadoActual(id)).toBe('REGISTRADA');
+      crud
+        .fallar({ metodo: 'put', recurso: 'polizas', status: 500, veces: 1 })
+        .fallar({
+          metodo: 'delete',
+          recurso: 'estados-poliza',
+          status: 500,
+          veces: 1,
+        });
+      const sinRevertir = await actualizar(id, { numero_poliza: 'P-8' }).expect(
+        502,
+      );
+      expect(sinRevertir.body.Data).toMatchObject({
+        estado: 'POR_REGISTRAR_ACTA',
+        poliza_actualizada: false,
+      });
+      expect(crud.polizas.get(id).numero_poliza).toBe('P-1');
+      await registrarActa(id, 2).expect(201);
+      crud.fallar({
+        metodo: 'delete',
+        recurso: 'documentos-contratos',
+        status: 500,
+        veces: 1,
+      });
+      const parcial = await actualizar(id, { numero_poliza: 'P-8' }).expect(
+        200,
+      );
+      expect(parcial.body.Data.actas_sin_desactivar).toHaveLength(1);
+      expect(await estadoActual(id)).toBe('POR_REGISTRAR_ACTA');
+    });
+
     it('al desactivar el acta anterior: 201 con actas_sin_desactivar', async () => {
       const id = await nuevaPoliza();
       await registrarActa(id, 1).expect(201);
@@ -630,6 +751,8 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       await actualizar(id).expect(502);
       crud.fallar({ metodo: 'put', recurso: 'polizas', status: 400, veces: 1 });
       await actualizar(id).expect(400);
+      // El PUT fallido no dejó la póliza en POR_REGISTRAR_ACTA: se puede enviar.
+      expect(await estadoActual(id)).toBe('REGISTRADA');
       await enviar(id).expect(201);
       crud.fallar({
         metodo: 'post',
