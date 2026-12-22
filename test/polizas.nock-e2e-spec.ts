@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import request from 'supertest';
 import nock from 'nock';
 import { PolizasModule } from './../src/polizas/polizas.module';
+import { environment } from '../src/environments/environment';
 import { ENTORNO_POLIZAS_PRUEBA } from './utils/entorno-polizas';
 
 // e2e sin red real: controllers + service + axios reales, gestion_contractual_crud
@@ -196,8 +197,38 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
       });
     });
 
+    // #447: antes de PUT y DELETE el MID consulta el amparo guardado y, si tiene póliza o
+    // la recibe, la póliza y su contrato (ver amparos-polizas-bloqueo.nock-e2e-spec.ts).
+    const amparoGuardadoSinPoliza = (id: number) =>
+      nock(CRUD)
+        .get(`/amparos-polizas/${id}`)
+        .reply(200, {
+          Success: true,
+          Status: '200',
+          Data: { id, poliza_id: null },
+        });
+
     it('PUT 200: vincula el amparo a la póliza', async () => {
       const cambios = { poliza_id: 3, valor: 1000 };
+      amparoGuardadoSinPoliza(5);
+      // Póliza de IDEXUD: sin flujo del acta, no se consultan estados.
+      nock(CRUD)
+        .get('/polizas/3')
+        .reply(200, {
+          Success: true,
+          Status: '200',
+          Data: { id: 3, activo: true, contrato_general_id: { id: 10 } },
+        });
+      nock(CRUD)
+        .get('/contratos-generales/10')
+        .reply(200, {
+          Success: true,
+          Status: '200',
+          Data: {
+            id: 10,
+            unidad_ejecutora_id: environment.UNIDADES_EJECUTORAS.IDEXUD,
+          },
+        });
       const crud = nock(CRUD)
         .put('/amparos-polizas/5', { ...cambios, poliza_id: { id: 3 } })
         .reply(200, {
@@ -215,6 +246,7 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
     });
 
     it('DELETE 200: borrado lógico', async () => {
+      amparoGuardadoSinPoliza(5);
       const crud = nock(CRUD)
         .delete('/amparos-polizas/5')
         .reply(200, {
@@ -232,6 +264,7 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
     });
 
     it('DELETE 500: no reintenta escrituras', async () => {
+      amparoGuardadoSinPoliza(5);
       const crud = nock(CRUD)
         .delete('/amparos-polizas/5')
         .times(2)
