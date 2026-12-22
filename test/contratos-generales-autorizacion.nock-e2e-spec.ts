@@ -199,6 +199,24 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
     expect(crudScope.isDone()).toBe(false);
   });
 
+  it.each([
+    ['sin unidad', {}],
+    ['con unidad no numérica', { unidad_ejecutora_id: 'invalido' }],
+    ['con unidad negativa', { unidad_ejecutora_id: -1 }],
+  ])('POST 400: %s, sin consultar roles ni tocar el CRUD', async (_caso, cuerpo) => {
+    const wso2Scope = nock('http://wso2.test').get('/oauth2/userinfo').reply(200, {});
+    const crudScope = nock('http://crud.test').post('/v1/contratos-generales').reply(201, {});
+
+    const res = await request(app.getHttpServer())
+      .post('/contratos-generales')
+      .set('Authorization', 'Bearer tok-prueba')
+      .send(cuerpo);
+
+    expect(res.status).toBe(400);
+    expect(wso2Scope.isDone()).toBe(false);
+    expect(crudScope.isDone()).toBe(false);
+  });
+
   it('POST 403: usuario sin roles es rechazado sin tocar el CRUD', async () => {
     mockRoles([]);
     const crudScope = nock('http://crud.test').post('/v1/contratos-generales').reply(201, {});
