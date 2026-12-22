@@ -13,6 +13,7 @@ import {
 import { RespuestaServicio } from '../services/servicio-http.base';
 import { aCuerpoCrud, aFormaConsumidores } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
+import { SupervisorPrincipalService } from './supervisor-principal.service';
 import {
   codigoEstadoPoliza,
   exigirRolSupervisorPoliza,
@@ -92,6 +93,7 @@ export class EstadosPolizaService {
     private readonly crud: GestionContractualCrudService,
     private readonly autorizacion: AutorizacionUnidadService,
     private readonly config: ConfigService,
+    private readonly supervisorPrincipal: SupervisorPrincipalService,
   ) {}
 
   // ---------------------------------------------------------------- POST /polizas
@@ -182,19 +184,98 @@ export class EstadosPolizaService {
     }
     this.validarRegistroEnUnidad(pc.unidad, permisos, actor);
 
-    if (tieneFlujoPoliza(pc.unidad)) {
-      const ids = leerIdsEstadoPoliza(this.config);
-      const { actual } = await this.leerEstado(pc, ids);
-      if (!ESTADOS_POLIZA_EDITABLES.includes(actual)) {
-        throw this.conflicto(
-          actual
-            ? `La póliza está en ${actual} y solo se puede editar en ${ESTADOS_POLIZA_EDITABLES.join(', ')}`
-            : `La póliza no tiene estado y su contrato no está en MINUTA_APROBADA (${ESTADO_CONTRATO_PARA_POLIZA}): no se puede editar`,
-        );
-      }
+    if (!tieneFlujoPoliza(pc.unidad)) {
+      return this.respuestaActualizada(await this.putPoliza(id, body, pc));
     }
 
-    const actualizada = await this.llamarCrud(
+    const ids = leerIdsEstadoPoliza(this.config);
+    const { actual } = await this.leerEstado(pc, ids);
+    if (!ESTADOS_POLIZA_EDITABLES.includes(actual)) {
+      throw this.conflicto(
+        actual
+          ? `La póliza está en ${actual} y solo se puede editar en ${ESTADOS_POLIZA_EDITABLES.join(', ')}`
+          : `La póliza no tiene estado y su contrato no está en MINUTA_APROBADA (${ESTADO_CONTRATO_PARA_POLIZA}): no se puede editar`,
+      );
+    }
+    if (actual === 'REGISTRADA') {
+      return this.actualizarRegistrada(id, body, pc, ids, actor);
+    }
+    return this.respuestaActualizada(await this.putPoliza(id, body, pc), {
+      acta_desactualizada: false,
+    });
+  }
+
+  /**
+   * Edición en REGISTRADA: el acta cargada se armó con los datos anteriores, así que la
+   * póliza vuelve a POR_REGISTRAR_ACTA y el acta se desactiva. Orden de escrituras, para
+   * que nunca queden datos editados con la póliza en REGISTRADA:
+   * 1. Estado POR_REGISTRAR_ACTA. Si falla: 502 y nada cambió.
+   * 2. PUT de la póliza. Si falla: se desactiva el estado del paso 1 (la póliza vuelve a
+   *    REGISTRADA con sus datos de antes) y se responde el error; si tampoco se puede
+   *    desactivar, la póliza queda en POR_REGISTRAR_ACTA sin la edición, y se informa.
+   * 3. Desactiva las actas activas. Si falla, responde 200 con `actas_sin_desactivar`: la
+   *    póliza ya está en POR_REGISTRAR_ACTA, no se puede enviar al jefe y el próximo
+   *    registrar-acta las desactiva.
+   */
+  private async actualizarRegistrada(
+    id: number,
+    body: any,
+    pc: PolizaYContrato,
+    ids: IdsEstadoPoliza,
+    actor: Actor,
+  ): Promise<CuerpoRespuestaPoliza> {
+    if (!Number.isInteger(actor.usuario_id) || actor.usuario_id <= 0) {
+      throw this.solicitudInvalida(
+        'usuario_id es obligatorio para editar una póliza en REGISTRADA: la edición la devuelve a POR_REGISTRAR_ACTA',
+      );
+    }
+    const tipoActa = leerTipoDocumentoActaPoliza(this.config);
+    const actas = await this.leerActasActivas(id, tipoActa);
+
+    const estado = await this.escribirEstado(id, ids.POR_REGISTRAR_ACTA, actor);
+    let actualizada: any;
+    try {
+      actualizada = await this.putPoliza(id, body, pc);
+    } catch (error) {
+      const revertido = await this.desactivarSinFallar(
+        RECURSOS_CRUD.estadoPoliza,
+        Number(estado.id),
+      );
+      if (revertido) throw error;
+      throw this.errorServicioExterno(
+        `No se pudo actualizar la póliza y tampoco devolverla a REGISTRADA: quedó en ` +
+          'POR_REGISTRAR_ACTA sin la edición. Vuelva a guardar los cambios y cargue el acta',
+        {
+          poliza_id: id,
+          estado: 'POR_REGISTRAR_ACTA',
+          poliza_actualizada: false,
+        },
+      );
+    }
+
+    const desactivadas: number[] = [];
+    const sinDesactivar: number[] = [];
+    for (const anterior of actas) {
+      const ok = await this.desactivarSinFallar(
+        RECURSOS_CRUD.documentoContrato,
+        Number(anterior.id),
+      );
+      (ok ? desactivadas : sinDesactivar).push(Number(anterior.id));
+    }
+    return this.respuestaActualizada(
+      actualizada,
+      {
+        acta_desactualizada: true,
+        estado: this.aEstado(estado, ids),
+        actas_desactivadas: desactivadas,
+        actas_sin_desactivar: sinDesactivar,
+      },
+      'Póliza actualizada: volvió a POR_REGISTRAR_ACTA y debe cargar el acta de nuevo',
+    );
+  }
+
+  private putPoliza(id: number, body: any, pc: PolizaYContrato): Promise<any> {
+    return this.llamarCrud(
       'actualizar la póliza',
       () =>
         this.crud.put(
@@ -203,13 +284,25 @@ export class EstadosPolizaService {
         ),
       [HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND],
     );
+  }
+
+  private respuestaActualizada(
+    actualizada: any,
+    extra: Record<string, unknown> = {},
+    mensaje = 'Póliza actualizada',
+  ): CuerpoRespuestaPoliza {
+    const poliza =
+      actualizada?.Data && typeof actualizada.Data === 'object'
+        ? aFormaConsumidores(actualizada.Data)
+        : null;
     return {
       Success: true,
       Status: HttpStatus.OK,
-      Message: 'Póliza actualizada',
-      Data:
-        actualizada?.Data && typeof actualizada.Data === 'object'
-          ? aFormaConsumidores(actualizada.Data)
+      Message: mensaje,
+      Data: poliza
+        ? { ...poliza, ...extra }
+        : Object.keys(extra).length > 0
+          ? { poliza: actualizada?.Data ?? null, ...extra }
           : (actualizada?.Data ?? null),
     };
   }
@@ -253,7 +346,7 @@ export class EstadosPolizaService {
       actor.usuario_rol,
       rolSupervisor,
     );
-    await this.validarActor(transicion.actor, pc, permisos);
+    await this.validarActor(transicion.actor, pc, permisos, authorization);
     const documento = this.documentoDelEvento(
       transicion,
       estado.actual,
@@ -449,12 +542,32 @@ export class EstadosPolizaService {
     const actas =
       tipoActa === null ? [] : await this.leerActasActivas(polizaId, tipoActa);
 
-    // Las acciones del supervisor no se ofrecen mientras estén bloqueadas (ver
-    // `validarActor`).
     const actores: ActorPoliza[] = permisos.autoriza(pc.unidad)
       ? ['abogado', 'jefe']
       : [];
     const rolSupervisor = leerRolSupervisorPoliza(this.config);
+    // Las acciones del supervisor solo se ofrecen al principal. Si no se puede verificar
+    // (contrato sin supervisor, servicio caído), la consulta responde igual con un aviso.
+    let aviso: string | null = null;
+    const esperaSupervisor =
+      accionesPermitidasPoliza(
+        pc.unidad,
+        estado.actual,
+        permisos.roles,
+        ['supervisor'],
+        rolSupervisor,
+      ).length > 0;
+    if (esperaSupervisor) {
+      const verificacion = await this.supervisorPrincipal.verificar(
+        pc.contratoId,
+        authorization,
+      );
+      if (verificacion.esPrincipal) {
+        actores.push('supervisor');
+      } else if (verificacion.status !== HttpStatus.FORBIDDEN) {
+        aviso = verificacion.mensaje;
+      }
+    }
     const acciones = accionesPermitidasPoliza(
       pc.unidad,
       estado.actual,
@@ -472,6 +585,7 @@ export class EstadosPolizaService {
           : null,
       historial,
       acta: actas.length > 0 ? actas[actas.length - 1] : null,
+      ...(aviso && { aviso }),
       acciones: acciones.map((t) => ({
         evento: t.evento,
         actividad: t.actividad,
@@ -616,33 +730,27 @@ export class EstadosPolizaService {
   }
 
   /**
-   * Abogado y jefe: la unidad del contrato debe estar entre las del usuario.
-   *
-   * Supervisor: BLOQUEADO. Debe ser el supervisor principal del contrato, y el modelo no lo
-   * identifica: supervisor_contrato guarda hasta dos supervisores ("Supervisor Designado 1
-   * y 2" en el MF) sin un campo que marque al principal. La identidad sí se podría comparar
-   * (el documento que autenticacion_mid devuelve para el token contra
-   * supervisor_contrato.documento), pero sin el principal no se simula: falta que se
-   * defina el criterio (columna o regla aprobada) para habilitarlo.
+   * Abogado y jefe: la unidad del contrato debe estar entre las del usuario. Supervisor: debe
+   * ser el supervisor principal del contrato (ver SupervisorPrincipalService).
    */
   private async validarActor(
     actor: ActorPoliza,
     pc: PolizaYContrato,
     permisos: PermisosUnidadUsuario,
+    authorization: string | undefined,
   ): Promise<void> {
-    if (actor !== 'supervisor') {
-      if (!permisos.autoriza(pc.unidad)) {
-        throw this.prohibido(
-          'No tiene permisos para operar pólizas en la unidad ejecutora del contrato',
-        );
-      }
+    if (actor === 'supervisor') {
+      await this.supervisorPrincipal.exigirPrincipal(
+        pc.contratoId,
+        authorization,
+      );
       return;
     }
-    throw this.prohibido(
-      'Las acciones del supervisor están bloqueadas: no es posible verificar que el usuario ' +
-        `sea el supervisor principal del contrato ${pc.contratoId}, porque supervisor_contrato ` +
-        'no identifica al supervisor principal (pendiente de definición en la #447)',
-    );
+    if (!permisos.autoriza(pc.unidad)) {
+      throw this.prohibido(
+        'No tiene permisos para operar pólizas en la unidad ejecutora del contrato',
+      );
+    }
   }
 
   /**

@@ -168,14 +168,17 @@ export class PolizasController {
       'Valida el token, que usuario_rol sea del usuario y edite pólizas en la unidad ' +
       'ejecutora del contrato, y que esa unidad esté autorizada. En Rectoría solo se edita en ' +
       'POR_REGISTRAR_ACTA, REGISTRADA o RECHAZADA (409 en los demás); una póliza sin estados ' +
-      'se toma como POR_REGISTRAR_ACTA si el contrato está en MINUTA_APROBADA. En IDEXUD, sin ' +
+      'se toma como POR_REGISTRAR_ACTA si el contrato está en MINUTA_APROBADA. Editar en ' +
+      'REGISTRADA devuelve la póliza a POR_REGISTRAR_ACTA y desactiva el acta (responde ' +
+      'acta_desactualizada true; exige usuario_id): primero el estado, luego la póliza y al ' +
+      'final el acta, y si falla la póliza se desactiva el estado nuevo. En IDEXUD, sin ' +
       'estados. No permite cambiar el contrato.',
   })
   @ApiParam({ name: 'id', type: 'number', description: 'ID de la póliza' })
   @ApiHeader(HEADER_AUTORIZACION)
   @ApiBody({
     description:
-      'Mismo body que PUT /polizas/:id del CRUD (parcial) más usuario_rol (obligatorio) y usuario_id',
+      'Mismo body que PUT /polizas/:id del CRUD (parcial) más usuario_rol (obligatorio) y usuario_id (obligatorio si la póliza está en REGISTRADA)',
     schema: {
       type: 'object',
       required: ['usuario_rol'],
@@ -187,7 +190,11 @@ export class PolizasController {
       },
     },
   })
-  @ApiResponse({ status: 200, description: 'Póliza actualizada' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Póliza actualizada; en Rectoría con acta_desactualizada (y, si era REGISTRADA, estado, actas_desactivadas y actas_sin_desactivar)',
+  })
   @ApiResponse({
     status: 400,
     description: 'id no entero, cuerpo inválido o cambio de contrato',
@@ -209,7 +216,8 @@ export class PolizasController {
   @ApiResponse({ status: 422, description: 'Unidad sin registro de pólizas' })
   @ApiResponse({
     status: 500,
-    description: 'Rectoría: faltan las variables POLIZA_ESTADO_*_ID',
+    description:
+      'Rectoría: faltan las variables POLIZA_ESTADO_*_ID (o POLIZA_TIPO_DOCUMENTO_ACTA_ID al editar en REGISTRADA)',
   })
   @ApiResponse({
     status: 502,

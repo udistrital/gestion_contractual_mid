@@ -6,6 +6,7 @@ import { ServiciosModule } from '../services/servicios.module';
 import { AutorizacionUnidadService } from '../contrato-general/autorizacion-unidad.service';
 import { EstadosPolizaController } from './estados-poliza.controller';
 import { EstadosPolizaService } from './estados-poliza.service';
+import { SupervisorPrincipalService } from './supervisor-principal.service';
 
 @Module({
   imports: [ServiciosModule],
@@ -14,6 +15,11 @@ import { EstadosPolizaService } from './estados-poliza.service';
     AmparosPolizasController,
     EstadosPolizaController,
   ],
-  providers: [PolizasService, EstadosPolizaService, AutorizacionUnidadService],
+  providers: [
+    PolizasService,
+    EstadosPolizaService,
+    AutorizacionUnidadService,
+    SupervisorPrincipalService,
+  ],
 })
 export class PolizasModule {}

@@ -56,7 +56,9 @@ export class EstadosPolizaController {
       '(estado.inferido true, historial vacío); sin estados y con el contrato en otro estado, ' +
       'estado null. Una póliza de una unidad sin el flujo (IDEXUD) responde flujo false sin ' +
       'estados. Las acciones dependen de los roles del token y de la unidad ejecutora del ' +
-      'contrato; las del supervisor no se ofrecen mientras estén bloqueadas.',
+      'contrato; las del supervisor se ofrecen solo al supervisor principal del contrato (el ' +
+      'activo de menor id, comparando su documento con el del token). Si eso no se puede ' +
+      'verificar (contrato sin supervisor, servicio caído), responde igual con un aviso.',
   })
   @ApiQuery(QUERY_POLIZA_ID)
   @ApiHeader(HEADER_AUTORIZACION)
@@ -99,9 +101,9 @@ export class EstadosPolizaController {
       'supervisor según el estado, con motivo). registrar ocurre solo en POST /polizas. El acta ' +
       'nueva se registra antes del estado y las anteriores se desactivan después: la póliza ' +
       'nunca queda en revisión sin acta. Si falla EN_REVISION_SUPERVISOR, responde 502 y la ' +
-      'póliza queda en ACTA_APROBADA_JEFE: repetir aprobar completa solo ese paso. Las acciones ' +
-      'del supervisor están bloqueadas (403) hasta definir cómo identificar al supervisor ' +
-      'principal del contrato.',
+      'póliza queda en ACTA_APROBADA_JEFE: repetir aprobar completa solo ese paso. El ' +
+      'supervisor debe ser el principal del contrato: el supervisor activo de menor id, cuyo ' +
+      'documento coincide con el que autenticacion_mid devuelve para el token.',
   })
   @ApiQuery(QUERY_POLIZA_ID)
   @ApiHeader(HEADER_AUTORIZACION)
@@ -119,7 +121,7 @@ export class EstadosPolizaController {
   @ApiResponse({
     status: 403,
     description:
-      'Rol ajeno al usuario, rol no autorizado, unidad no autorizada o acción del supervisor bloqueada',
+      'Rol ajeno al usuario, rol no autorizado, unidad no autorizada o el usuario no es el supervisor principal del contrato',
   })
   @ApiResponse({
     status: 404,
@@ -132,7 +134,8 @@ export class EstadosPolizaController {
   })
   @ApiResponse({
     status: 422,
-    description: 'La unidad ejecutora no tiene este flujo (IDEXUD)',
+    description:
+      'La unidad ejecutora no tiene este flujo (IDEXUD), o el contrato no tiene supervisor activo o su principal no tiene documento',
   })
   @ApiResponse({
     status: 500,
@@ -142,7 +145,7 @@ export class EstadosPolizaController {
   @ApiResponse({
     status: 502,
     description:
-      'Falla de gestion_contractual_crud o de la autenticación; en aprobar del jefe, también si ' +
+      'Falla de gestion_contractual_crud, WSO2 o autenticacion_mid; en aprobar del jefe, también si ' +
       'quedó en ACTA_APROBADA_JEFE sin pasar a EN_REVISION_SUPERVISOR (repetir aprobar)',
   })
   registrar(
