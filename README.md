@@ -30,7 +30,7 @@ POLIZA_ESTADO_ACTA_APROBADA_JEFE_ID= [Id en Parámetros del estado ACTA_APROBADA
 POLIZA_ESTADO_EN_REVISION_SUPERVISOR_ID= [Id en Parámetros del estado EN_REVISION_SUPERVISOR de la póliza]
 POLIZA_ESTADO_ACTA_APROBADA_SUPERVISOR_ID= [Id en Parámetros del estado ACTA_APROBADA_SUPERVISOR de la póliza]
 POLIZA_ESTADO_RECHAZADA_ID= [Id en Parámetros del estado RECHAZADA de la póliza]
-POLIZA_TIPO_DOCUMENTO_ACTA_ID= [Id en Parámetros del tipo de documento del acta de aprobación de póliza]
+POLIZA_TIPO_DOCUMENTO_ACTA_ID= [Id en Parámetros del tipo de documento del acta de aprobación de póliza; por confirmar con Edwar]
 POLIZA_ROL_SUPERVISOR= [Rol del supervisor que revisa el acta de póliza; solo lo exigen sus acciones]
 
 ```
@@ -147,6 +147,7 @@ Solo Rectoría. La tabla está en `src/polizas/maquina-estados-poliza.ts`, separ
 | `rechazar` | `EN_REVISION_JEFE` / `EN_REVISION_SUPERVISOR` | `RECHAZADA` | jefe / supervisor | `motivo` |
 
 - `POST /polizas`, `PUT /polizas/:id` y `/polizas/estados` exigen el encabezado `Authorization: Bearer <token>`; los roles se leen de WSO2 (`/userinfo`) y de `autenticacion_mid`. `usuario_rol` del body debe ser uno de los roles del usuario y `usuario_id` se guarda con cada estado y en el acta.
+- **Despliegue:** el MID y `gestion_contractual_mf` salen juntos, con las variables `POLIZA_*` configuradas y las rutas `/polizas/estados` (GET y POST) en WSO2. Si sale solo el MID, el MF actual no envía `usuario_id` ni `usuario_rol` y Rectoría no puede registrar pólizas; si sale solo el MF, el MID no tiene `/polizas/estados`.
 - Los estados se guardan en `estado_poliza` (el actual es el último activo). Los ids de los estados, del tipo de documento del acta y el rol del supervisor aún no existen o no están definidos: se leen de las variables `POLIZA_ESTADO_*_ID`, `POLIZA_TIPO_DOCUMENTO_ACTA_ID` y `POLIZA_ROL_SUPERVISOR` de cada ambiente. Si falta una, responde `500` con su nombre; `POLIZA_ROL_SUPERVISOR` solo la exigen las acciones del supervisor.
 - **Supervisor principal:** es el supervisor activo del contrato con menor id en `supervisor_contrato` (el instructivo de usuario indica que el primero que se agrega es el principal y quien aprueba). Su `documento` se compara, como texto sin espacios, con el que `autenticacion_mid` (`/token/userRol`) devuelve para el token; nunca con un dato del cuerpo. No es el principal o el token no trae documento: `403`; contrato sin supervisor activo o principal sin documento: `422`; falla del CRUD, WSO2 o `autenticacion_mid`: `502`. `GET /polizas/estados` ofrece sus acciones solo al principal y, si no puede verificarlo, responde con `aviso`.
 - Cada acción de `GET /polizas/estados` trae `rol`: el valor que el cliente envía como `usuario_rol` (así el MF no copia los roles ni el del supervisor).
