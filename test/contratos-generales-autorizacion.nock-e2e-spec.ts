@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { INestApplication, Logger } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { CacheModule } from '@nestjs/cache-manager';
 import request from 'supertest';
@@ -68,8 +68,7 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
       .reply(200, { email, role: roles });
   }
 
-  // TEMPORAL #430: reactivar junto con la validación de rol y unidad
-  it.skip('POST 401: rechaza sin encabezado Authorization y no escribe en el CRUD', async () => {
+  it('POST 401: rechaza sin encabezado Authorization y no escribe en el CRUD', async () => {
     const crudScope = nock('http://crud.test').post('/v1/contratos-generales').reply(201, {});
 
     const res = await request(app.getHttpServer())
@@ -100,8 +99,7 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
     expect(res.body.Data.id).toBe(101);
   });
 
-  // TEMPORAL #430: reactivar junto con la validación de rol y unidad
-  it.skip('POST 403: abogado de Rectoría que altera la solicitud a IDEXUD es rechazado sin tocar el CRUD', async () => {
+  it('POST 403: abogado de Rectoría que altera la solicitud a IDEXUD es rechazado sin tocar el CRUD', async () => {
     mockRoles(['ABOGADO_CONTRATACION_RECTOR']);
     const crudScope = nock('http://crud.test').post('/v1/contratos-generales').reply(201, {});
 
@@ -115,8 +113,7 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
     expect(crudScope.isDone()).toBe(false);
   });
 
-  // TEMPORAL #430: reactivar junto con la validación de rol y unidad
-  it.skip('POST 403: usuario sin unidad autorizada (ORDENADOR_DEL_GASTO) es rechazado', async () => {
+  it('POST 403: usuario sin unidad autorizada (ORDENADOR_DEL_GASTO) es rechazado', async () => {
     mockRoles(['ORDENADOR_DEL_GASTO']);
 
     const res = await request(app.getHttpServer())
@@ -141,8 +138,7 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
     expect(res.status).toBe(409);
   });
 
-  // TEMPORAL #430: reactivar junto con la validación de rol y unidad
-  it.skip('PUT 403: impide a un abogado de Rectoría modificar un contrato existente de IDEXUD', async () => {
+  it('PUT 403: impide a un abogado de Rectoría modificar un contrato existente de IDEXUD', async () => {
     mockRoles(['ABOGADO_CONTRATACION_RECTOR']);
     nock('http://crud.test')
       .get('/v1/contratos-generales/42')
@@ -158,8 +154,7 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
     expect(putScope.isDone()).toBe(false);
   });
 
-  // TEMPORAL #430: reactivar junto con la validación de rol y unidad
-  it.skip('PUT 403: impide cambiar unidad_ejecutora_id de un contrato propio hacia una unidad no autorizada', async () => {
+  it('PUT 403: impide cambiar unidad_ejecutora_id de un contrato propio hacia una unidad no autorizada', async () => {
     mockRoles(['ABOGADO_CONTRATACION_RECTOR']);
     const putScope = nock('http://crud.test').put('/v1/contratos-generales/42').reply(200, {});
 
@@ -190,87 +185,142 @@ describe('Contratos generales POST/PUT autorización por unidad ejecutora (#430,
     expect(res.body.Data.objeto).toBe('Ajuste válido');
   });
 
-  describe('TEMPORAL #430: sin validación de rol ni unidad', () => {
-    const token = 'abcdefghijKLMNOPQRSTUVWXYZ0123456789';
+  it('POST 401: rechaza un token que userinfo no acepta, sin consultar roles ni escribir', async () => {
+    nock('http://wso2.test').get('/oauth2/userinfo').reply(401, {});
+    const crudScope = nock('http://crud.test').post('/v1/contratos-generales').reply(201, {});
 
-    afterEach(() => jest.restoreAllMocks());
+    const res = await request(app.getHttpServer())
+      .post('/contratos-generales')
+      .set('Authorization', 'Bearer tok-vencido')
+      .send({ unidad_ejecutora_id: RECTORIA });
 
-    it('POST 201: guarda sin token y sin consultar los roles', async () => {
-      const payload = { unidad_ejecutora_id: RECTORIA, vigencia_id: 9001 };
-      const crudScope = nock('http://crud.test')
-        .post('/v1/contratos-generales', payload)
-        .reply(201, { Success: true, Status: '201', Data: { id: 102, ...payload } });
+    expect(res.status).toBe(401);
+    expect(res.body.Message).toBe('Token de acceso inválido o expirado');
+    expect(crudScope.isDone()).toBe(false);
+  });
 
-      const res = await request(app.getHttpServer())
-        .post('/contratos-generales')
-        .send(payload);
+  it('POST 403: usuario sin roles es rechazado sin tocar el CRUD', async () => {
+    mockRoles([]);
+    const crudScope = nock('http://crud.test').post('/v1/contratos-generales').reply(201, {});
 
-      expect(res.status).toBe(201);
-      expect(res.body.Data.id).toBe(102);
-      expect(crudScope.isDone()).toBe(true);
-    });
+    const res = await request(app.getHttpServer())
+      .post('/contratos-generales')
+      .set('Authorization', 'Bearer tok-prueba')
+      .send({ unidad_ejecutora_id: RECTORIA });
 
-    it('PUT 200: reenvía el cuerpo tal cual, sin consultar antes el contrato', async () => {
-      const payload = { unidad_ejecutora_id: IDEXUD, objeto: 'Ajuste' };
-      const crudScope = nock('http://crud.test')
-        .put('/v1/contratos-generales/42', payload)
-        .reply(200, { Success: true, Status: '200', Data: { id: 42, ...payload } });
+    expect(res.status).toBe(403);
+    expect(res.body.Message).toBe(
+      'Su usuario no tiene una unidad ejecutora autorizada para registrar contratos',
+    );
+    expect(crudScope.isDone()).toBe(false);
+  });
 
-      const res = await request(app.getHttpServer())
-        .put('/contratos-generales/42')
-        .send(payload);
+  it.each([
+    ['JEFE_CONTRATACION_RECTOR', IDEXUD],
+    ['JEFE_CONTRATACION_IDEXUD', RECTORIA],
+  ])('POST 201: el jefe (%s) registra en cualquier unidad', async (rol, unidad) => {
+    mockRoles([rol]);
+    const payload = { unidad_ejecutora_id: unidad, vigencia_id: 9001 };
+    const crudScope = nock('http://crud.test')
+      .post('/v1/contratos-generales', payload)
+      .reply(201, { Success: true, Status: '201', Data: { id: 103, ...payload } });
 
-      expect(res.status).toBe(200);
-      expect(crudScope.isDone()).toBe(true);
-    });
+    const res = await request(app.getHttpServer())
+      .post('/contratos-generales')
+      .set('Authorization', 'Bearer tok-prueba')
+      .send(payload);
 
-    it('PUT 404: propaga el contrato inexistente del CRUD', async () => {
-      nock('http://crud.test')
-        .put('/v1/contratos-generales/999')
-        .reply(404, { Success: false, Status: '404', Message: 'no existe' });
+    expect(res.status).toBe(201);
+    expect(crudScope.isDone()).toBe(true);
+  });
 
-      const res = await request(app.getHttpServer())
-        .put('/contratos-generales/999')
-        .send({ objeto: 'Ajuste' });
+  it('PUT 401: rechaza sin encabezado Authorization sin leer ni escribir el contrato', async () => {
+    const getScope = nock('http://crud.test').get('/v1/contratos-generales/42').reply(200, {});
+    const putScope = nock('http://crud.test').put('/v1/contratos-generales/42').reply(200, {});
 
-      expect(res.status).toBe(404);
-    });
+    const res = await request(app.getHttpServer())
+      .put('/contratos-generales/42')
+      .send({ objeto: 'Sin sesión' });
 
-    it.each([
-      ['post', '/contratos-generales'],
-      ['put', '/contratos-generales/42'],
-    ])('%s 400: sigue rechazando una unidad inválida sin tocar el CRUD', async (metodo, ruta) => {
-      const crudScope = nock('http://crud.test')
-        .intercept(`/v1${ruta}`, metodo.toUpperCase())
-        .reply(200, {});
+    expect(res.status).toBe(401);
+    expect(res.body.Message).toBe('Token de autorización requerido');
+    expect(getScope.isDone()).toBe(false);
+    expect(putScope.isDone()).toBe(false);
+  });
 
-      const res = await request(app.getHttpServer())
-        [metodo as 'post' | 'put'](ruta)
-        .send({ unidad_ejecutora_id: 'invalido' });
+  it('PUT 403: usuario sin roles no puede modificar contratos', async () => {
+    mockRoles([]);
+    const putScope = nock('http://crud.test').put('/v1/contratos-generales/42').reply(200, {});
 
-      expect(res.status).toBe(400);
-      expect(crudScope.isDone()).toBe(false);
-    });
+    const res = await request(app.getHttpServer())
+      .put('/contratos-generales/42')
+      .set('Authorization', 'Bearer tok-prueba')
+      .send({ objeto: 'Sin rol' });
 
-    it.each([
-      ['post', '/contratos-generales'],
-      ['put', '/contratos-generales/42'],
-    ])('%s: registra las cabeceras sin el token completo', async (metodo, ruta) => {
-      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
-      nock('http://crud.test')
-        .intercept(`/v1${ruta}`, metodo.toUpperCase())
-        .reply(200, { Success: true, Status: '200', Data: {} });
+    expect(res.status).toBe(403);
+    expect(putScope.isDone()).toBe(false);
+  });
 
-      await request(app.getHttpServer())
-        [metodo as 'post' | 'put'](ruta)
-        .set('Authorization', `Bearer ${token}`)
-        .set('X-JWT-Assertion', token)
-        .send({ unidad_ejecutora_id: RECTORIA });
+  it('PUT 400: rechaza una unidad_ejecutora_id inválida sin tocar el CRUD', async () => {
+    mockRoles(['ABOGADO_CONTRATACION_RECTOR']);
+    const putScope = nock('http://crud.test').put('/v1/contratos-generales/42').reply(200, {});
 
-      const registro = log.mock.calls.map(([mensaje]) => String(mensaje)).join('\n');
-      expect(registro).toContain('authorization=Bearer abcdefghij...');
-      expect(registro).toContain('x-jwt-assertion=sin esquema abcdefghij...');
-      expect(registro).not.toContain(token.slice(0, 11));
-    });
+    const res = await request(app.getHttpServer())
+      .put('/contratos-generales/42')
+      .set('Authorization', 'Bearer tok-prueba')
+      .send({ unidad_ejecutora_id: 'invalido' });
+
+    expect(res.status).toBe(400);
+    expect(putScope.isDone()).toBe(false);
+  });
+
+  it('PUT 403: el cambio de unidad hacia la propia no basta si el contrato es de otra unidad', async () => {
+    mockRoles(['ABOGADO_CONTRATACION_RECTOR']);
+    nock('http://crud.test')
+      .get('/v1/contratos-generales/42')
+      .reply(200, { Success: true, Status: '200', Data: { id: 42, unidad_ejecutora_id: IDEXUD } });
+    const putScope = nock('http://crud.test').put('/v1/contratos-generales/42').reply(200, {});
+
+    const res = await request(app.getHttpServer())
+      .put('/contratos-generales/42')
+      .set('Authorization', 'Bearer tok-prueba')
+      .send({ unidad_ejecutora_id: RECTORIA });
+
+    expect(res.status).toBe(403);
+    expect(putScope.isDone()).toBe(false);
+  });
+
+  it('PUT 200: el jefe cambia la unidad de un contrato de Rectoría a IDEXUD', async () => {
+    mockRoles(['JEFE_CONTRATACION_RECTOR']);
+    nock('http://crud.test')
+      .get('/v1/contratos-generales/42')
+      .reply(200, { Success: true, Status: '200', Data: { id: 42, unidad_ejecutora_id: RECTORIA } });
+    const putScope = nock('http://crud.test')
+      .put('/v1/contratos-generales/42', { unidad_ejecutora_id: IDEXUD })
+      .reply(200, { Success: true, Status: '200', Data: { id: 42, unidad_ejecutora_id: IDEXUD } });
+
+    const res = await request(app.getHttpServer())
+      .put('/contratos-generales/42')
+      .set('Authorization', 'Bearer tok-prueba')
+      .send({ unidad_ejecutora_id: IDEXUD });
+
+    expect(res.status).toBe(200);
+    expect(putScope.isDone()).toBe(true);
+  });
+
+  it('PUT 404: un contrato inexistente responde 404 sin escribir', async () => {
+    mockRoles(['ABOGADO_CONTRATACION_RECTOR']);
+    nock('http://crud.test')
+      .get('/v1/contratos-generales/999')
+      .reply(404, { Success: false, Status: '404', Message: 'no existe' });
+    const putScope = nock('http://crud.test').put('/v1/contratos-generales/999').reply(200, {});
+
+    const res = await request(app.getHttpServer())
+      .put('/contratos-generales/999')
+      .set('Authorization', 'Bearer tok-prueba')
+      .send({ objeto: 'Ajuste' });
+
+    expect(res.status).toBe(404);
+    expect(putScope.isDone()).toBe(false);
   });
 });
