@@ -8,6 +8,7 @@ export class OrdenadorSupervisorMidService extends ServicioHttpBase {
     super(configService, {
       claveEntorno: 'ORDENADOR_SUPERVISOR_MID_SERVICE',
       nombre: 'ordenadores y supervisores',
+      version: 'v1',
       timeout: 5000,
     });
     // Sin la variable el MID no arranca, como con createAxiosInstance.
