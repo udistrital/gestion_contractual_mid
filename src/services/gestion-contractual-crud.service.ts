@@ -15,6 +15,8 @@ export class GestionContractualCrudService extends ServicioHttpBase {
       nombre: 'gestión contractual',
       version: 'v1',
       timeout: 5000,
+      // El CRUD recibe el token del usuario para su auditoría (#439).
+      reenviaToken: true,
     });
     // Sin la variable el MID no arranca, como con createAxiosInstance.
     if (!configService.get<string>('GESTION_CONTRACTUAL_CRUD_SERVICE')) {
