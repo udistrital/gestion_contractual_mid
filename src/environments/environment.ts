@@ -25,6 +25,9 @@ export const environment = {
     // IDEXUD (matriz v5)
     EN_REVISION_SUPERVISOR: 6822,
     APROBADO_SUPERVISOR: 8494,
+    // IDEXUD: validación de la minuta firmada por el contratista (E9–E12, E14).
+    EN_VALIDACION_FIRMA_SUPERVISOR: 8551,
+    VALIDADA_SUPERVISOR: 8552,
     EN_REVISION_ABOGADO: 8495,
     APROBADO_ABOGADO: 8496,
     FIRMADO_JEFE: 8497,
