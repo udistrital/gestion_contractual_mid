@@ -108,6 +108,11 @@ export class AmparosPolizasController {
       'Amparos creados; en creación parcial el body trae Status = 206 y Data = { creados, errores }',
   })
   @ApiResponse({ status: 400, description: 'Body inválido (CRUD)' })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async crear(@Body() body: any) {
     try {
       const { body: respuesta } = await this.polizasService.crearAmparos(

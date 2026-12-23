@@ -36,6 +36,9 @@
           "400": {
             "description": "contratoId no es un entero"
           },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
+          },
           "404": {
             "description": "Amparos no encontrados"
           }
@@ -223,6 +226,9 @@
         "responses": {
           "200": {
             "description": "Lista de contratos generales"
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           }
         },
         "summary": "Retorna información de contratos generales con filtros y paginación",
@@ -316,6 +322,9 @@
           },
           "400": {
             "description": "Error en la solicitud."
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           }
         },
         "summary": "Retorna información de contrato-general por ID.",
@@ -331,6 +340,9 @@
         "responses": {
           "200": {
             "description": "Consecutivo del contrato generado exitosamente"
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           },
           "500": {
             "description": "Error interno del servidor"
@@ -350,6 +362,9 @@
         "responses": {
           "200": {
             "description": "Número de contrato generado exitosamente"
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           },
           "500": {
             "description": "Error interno del servidor"
@@ -404,6 +419,9 @@
           },
           "400": {
             "description": "contrato_id ausente o inválido, cuerpo inválido, contrato sin vigencia o unidad sin prefijo"
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           },
           "403": {
             "description": "usuario_rol no está autorizado para esa transición (máquina de estados)"
@@ -483,6 +501,9 @@
         "responses": {
           "200": {
             "description": "Lista de contratos generales con IDs y valores descriptivos"
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           }
         },
         "summary": "Retorna información de contratos generales manteniendo los IDs originales",
@@ -872,6 +893,9 @@
         "responses": {
           "200": {
             "description": "Lista de contratos generales"
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           }
         },
         "summary": "Retorna información sobre el estado de los contratos",
@@ -908,6 +932,9 @@
           "400": {
             "description": "Solicitud incorrecta"
           },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
+          },
           "404": {
             "description": "Contrato no encontrado"
           },
@@ -941,6 +968,9 @@
           },
           "400": {
             "description": "Error en la solicitud."
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           }
         },
         "summary": "Retorna información de Supervisor por ID de contrato.",
@@ -969,6 +999,9 @@
           },
           "400": {
             "description": "Error en la solicitud."
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           }
         },
         "summary": "Retorna información de Supervisor por ID de contrato.",
@@ -1340,6 +1373,9 @@
           },
           "400": {
             "description": "Body inválido (CRUD)"
+          },
+          "401": {
+            "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           },
           "409": {
             "description": "Una póliza afectada es de Rectoría y no está en POR_REGISTRAR_ACTA ni RECHAZADA (#447); no se escribe nada"

@@ -22,7 +22,9 @@ import { ProveedoresMidService } from '../services/proveedores-mid.service';
 import { RespuestaServicio } from '../services/servicio-http.base';
 import {
   ErrorServicio,
+  esNoAutorizado,
   validarRespuesta,
+  validarRespuestaAutenticada,
 } from '../services/respuesta-servicio';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 import { aQueryCrud } from '../utils/query-crud.utils';
@@ -117,7 +119,7 @@ export class ContratoGeneralService {
 
   async consultarInfoContrato(id: number): Promise<any> {
     try {
-      const response = validarRespuesta(
+      const response = validarRespuestaAutenticada(
         await this.gestionContractualCrud.get<ContratoResponse>(
           `${RECURSOS_CRUD.contratoGeneral}/${id}`,
           { reintentos: true },
@@ -133,6 +135,7 @@ export class ContratoGeneralService {
 
       return response.Data;
     } catch (error: any) {
+      if (esNoAutorizado(error)) throw error;
       if (error instanceof ErrorServicio) {
         if (error.status === 404) {
           throw new NotFoundException(
@@ -431,7 +434,7 @@ export class ContratoGeneralService {
 
       this.logger.log(`Consultando contratos generales en ${url}`);
 
-      const response = validarRespuesta(
+      const response = validarRespuestaAutenticada(
         await this.gestionContractualCrud.get<PaginatedResponse<any>>(baseUrl, {
           params,
           reintentos: true,
@@ -482,6 +485,7 @@ export class ContratoGeneralService {
         Metadata: metadata,
       };
     } catch (error: any) {
+      if (esNoAutorizado(error)) throw error;
       this.logger.error('Error en getAll:', error);
       throw new InternalServerErrorException(
         `Error al consultar contratos generales: ${error.message}`,
@@ -519,7 +523,7 @@ export class ContratoGeneralService {
 
       this.logger.log(`Consultando contratos generales en ${url}`);
 
-      const response = validarRespuesta(
+      const response = validarRespuestaAutenticada(
         await this.gestionContractualCrud.get<PaginatedResponse<any>>(baseUrl, {
           params,
           reintentos: true,
@@ -576,6 +580,7 @@ export class ContratoGeneralService {
         Metadata: metadata,
       };
     } catch (error: any) {
+      if (esNoAutorizado(error)) throw error;
       this.logger.error('Error en getAll:', error);
       throw new InternalServerErrorException(
         `Error al consultar contratos generales: ${error.message}`,
@@ -824,7 +829,7 @@ export class ContratoGeneralService {
   // Información de contratos generales por unidad y vigencia
   async obtenerConteo(body: any, endpoint: string): Promise<any> {
     try {
-      const data = validarRespuesta(
+      const data = validarRespuestaAutenticada(
         await this.gestionContractualCrud.post<any>(
           `${RECURSOS_CRUD.contratoGeneral}/${endpoint}`,
           body,
@@ -838,6 +843,8 @@ export class ContratoGeneralService {
 
       return data.Data;
     } catch (error) {
+      // Un 401 del CRUD no es un conteo inválido: sale como 401 (#439).
+      if (esNoAutorizado(error)) throw error;
       return null;
     }
   }
@@ -879,6 +886,7 @@ export class ContratoGeneralService {
       const numeroContrato = conteo + 1;
       return numeroContrato.toString();
     } catch (error: any) {
+      if (esNoAutorizado(error)) throw error;
       throw new InternalServerErrorException(
         `Error al generar consecutivo del contrato: ${error.message}`,
       );
@@ -909,6 +917,7 @@ export class ContratoGeneralService {
       );
       return formato.prefijo + (conteo + 1) + formato.sufijo;
     } catch (error: any) {
+      if (esNoAutorizado(error)) throw error;
       throw new InternalServerErrorException(
         `Error al generar número de contrato: ${error.message}`,
       );

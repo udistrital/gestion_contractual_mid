@@ -7,7 +7,10 @@ import {
 import { StandardResponse } from '../interfaces/responses.interface';
 import { ParametroService } from 'src/parametro/parametro.service';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
-import { validarRespuesta } from '../services/respuesta-servicio';
+import {
+  esNoAutorizado,
+  validarRespuestaAutenticada,
+} from '../services/respuesta-servicio';
 import { aFormaConsumidores, aQueryCrud } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 
@@ -26,7 +29,7 @@ export class AmparosContratosService {
     try {
       // gestion_contractual_crud no expone amparos/contrato/:id; se filtra por
       // contrato y se excluyen los amparos inactivos (soft delete).
-      const amparosResponse = validarRespuesta(
+      const amparosResponse = validarRespuestaAutenticada(
         await this.gestionContractualCrud.get<StandardResponse<any>>(RECURSOS_CRUD.amparoPoliza, {
           params: {
             ...aQueryCrud({ contrato_general_id: contratoId, activo: true }),
@@ -52,6 +55,7 @@ export class AmparosContratosService {
         amparo: amparosMap.get(this.tipoParametroAmparos)?.get(amparo.amparo_id)?.Nombre ?? null,
       }));
     } catch (error) {
+    if (esNoAutorizado(error)) throw error;
     this.logger.error(
       `Error al consultar amparos del contrato ${contratoId}:`,
       error,

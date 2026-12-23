@@ -32,6 +32,11 @@ export class OrdenadoresController {
     type: 'number',
     description: 'ID del contrato general',
   })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async consultarInfoOrdenador(
     @Param(ValidationPipe) param: ParametrosConsultarContratoDto,
   ): Promise<StandardResponse<any>> {

@@ -98,6 +98,44 @@ pnpm test:integration
 ```
 Más detalle en [docs/amparos-contratos.md](docs/amparos-contratos.md).
 
+## Reenvío del token y respuesta 401
+
+Un middleware global guarda el `Authorization` de cada petición entrante en un
+contexto propio de la petición (`AsyncLocalStorage`, en
+`src/contexto-solicitud`). `ServicioHttpBase` lo agrega solo a los servicios
+marcados con `reenviaToken: true`; hoy solo está marcado
+`gestion_contractual_crud`. El token se conserva en los reintentos y en las
+llamadas en paralelo, y no se mezcla entre peticiones simultáneas.
+
+- Si el consumidor pasa su propio `Authorization` en `headers`, ese tiene prioridad.
+- Si la petición llega sin token, no se agrega nada y el comportamiento es el de antes.
+- Los demás servicios (parámetros, terceros, proveedores, ordenadores, Oikos,
+  cargue masivo) no reciben el token.
+- El token no se escribe en logs, errores ni respuestas.
+
+Si `gestion_contractual_crud` responde 401, el MID responde HTTP 401 con su formato:
+
+```json
+{
+  "Success": false,
+  "Status": 401,
+  "Message": "La solicitud no está autorizada en gestion_contractual_crud",
+  "Data": null
+}
+```
+
+Aplica en `GET /contratos-generales`, `GET /contratos-generales/:id`,
+`GET /contratos-generales/ids/separados`, `POST /contratos-generales/consecutivo`,
+`POST /contratos-generales/numero-contrato`, `POST /contratos-generales/estados`
+(asignación del número al pasar a suscrito), `GET /amparos-contratos/:id`,
+`GET /estados`, `GET /ordenadores/contrato/:id`, `GET /supervisores/contrato/:id`,
+`POST /amparos-polizas` y `GET /variables-clausulas`. En `POST /amparos-polizas`,
+si ya se creó algún amparo del lote, la respuesta sigue siendo la parcial (206).
+Los demás errores no cambian.
+
+Pruebas: `src/contexto-solicitud/contexto-solicitud.spec.ts`,
+`src/services/reenvio-token.spec.ts` y `test/reenvio-token.nock-e2e-spec.ts`.
+
 ## Módulos
 
 ### Amparos Contratos
