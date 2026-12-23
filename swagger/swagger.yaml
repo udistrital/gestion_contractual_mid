@@ -24,6 +24,10 @@ paths:
           description: Amparos encontrados con éxito
         '400':
           description: contratoId no es un entero
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
         '404':
           description: Amparos no encontrados
       summary: Obtener amparos por ID de contrato
@@ -161,6 +165,10 @@ paths:
       responses:
         '200':
           description: Lista de contratos generales
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
       summary: Retorna información de contratos generales con filtros y paginación
       tags: *ref_1
   /contratos-generales/{id}:
@@ -233,6 +241,10 @@ paths:
           description: Retorna detalle de un contrato-general.
         '400':
           description: Error en la solicitud.
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
       summary: Retorna información de contrato-general por ID.
       tags: *ref_1
   /contratos-generales/consecutivo:
@@ -242,6 +254,10 @@ paths:
       responses:
         '200':
           description: Consecutivo del contrato generado exitosamente
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
         '500':
           description: Error interno del servidor
       summary: Generación de consecutivo del contrato
@@ -254,6 +270,10 @@ paths:
       responses:
         '200':
           description: Número de contrato generado exitosamente
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
         '500':
           description: Error interno del servidor
       summary: >-
@@ -302,6 +322,10 @@ paths:
           description: >-
             contrato_id ausente o inválido, cuerpo inválido, contrato sin
             vigencia o unidad sin prefijo
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
         '403':
           description: >-
             usuario_rol no está autorizado para esa transición (máquina de
@@ -362,6 +386,10 @@ paths:
       responses:
         '200':
           description: Lista de contratos generales con IDs y valores descriptivos
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
       summary: >-
         Retorna información de contratos generales manteniendo los IDs
         originales
@@ -617,6 +645,10 @@ paths:
       responses:
         '200':
           description: Lista de contratos generales
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
       summary: Retorna información sobre el estado de los contratos
       tags:
         - Estados
@@ -639,6 +671,10 @@ paths:
           description: Contrato encontrado exitosamente
         '400':
           description: Solicitud incorrecta
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
         '404':
           description: Contrato no encontrado
         '500':
@@ -661,6 +697,10 @@ paths:
           description: Retorna detalle de un supervisor.
         '400':
           description: Error en la solicitud.
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
       summary: Retorna información de Supervisor por ID de contrato.
       tags:
         - Ordenadores
@@ -679,6 +719,10 @@ paths:
           description: Retorna detalle de un supervisor.
         '400':
           description: Error en la solicitud.
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
       summary: Retorna información de Supervisor por ID de contrato.
       tags:
         - Supervisores
@@ -834,6 +878,10 @@ paths:
             Data = { creados, errores }
         '400':
           description: Body inválido (CRUD)
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
       summary: >-
         Crear amparos en lote (los registra uno por uno en
         gestion_contractual_crud)

@@ -259,6 +259,11 @@ export class ContratoGeneralController {
     type: 'number',
     description: 'ID del contrato general',
   })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async consultarInfoContrato(
     @Param(ValidationPipe) param: ParametrosConsultarContratoDto,
     @Query('ids', new DefaultValuePipe(false), new ParseBoolPipe())
@@ -307,6 +312,11 @@ export class ContratoGeneralController {
     status: 200,
     description: 'Lista de contratos generales',
   })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async consultarContratos(
     @Query(new ValidationPipe({ transform: true }))
     queryParams: BaseQueryParamsDto,
@@ -350,6 +360,11 @@ export class ContratoGeneralController {
     description: 'Consecutivo del contrato generado exitosamente',
   })
   @ApiResponse({ status: 500, description: 'Error interno del servidor' })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async generarConsecutivo(
     @Body(ValidationPipe) body: any,
   ): Promise<StandardResponse<any>> {
@@ -399,6 +414,11 @@ export class ContratoGeneralController {
     description: 'Número de contrato generado exitosamente',
   })
   @ApiResponse({ status: 500, description: 'Error interno del servidor' })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async generarNumeroContrato(
     @Body(ValidationPipe) body: any,
   ): Promise<StandardResponse<any>> {
@@ -484,6 +504,11 @@ export class ContratoGeneralController {
     status: 422,
     description: 'La unidad ejecutora del contrato no tiene flujo de aprobación definido',
   })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async registrarEstado(
     @Query('contrato_id', ContratoIdPipe) contratoId: number,
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
@@ -559,6 +584,11 @@ export class ContratoGeneralController {
   @ApiResponse({
     status: 200,
     description: 'Lista de contratos generales con IDs y valores descriptivos',
+  })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
   })
   async consultarContratosIdSeparados(
     @Query(new ValidationPipe({ transform: true }))

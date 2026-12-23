@@ -8,7 +8,9 @@ import { GestionContractualCrudService } from '../services/gestion-contractual-c
 import { OrdenadorSupervisorMidService } from '../services/ordenador-supervisor-mid.service';
 import {
   ErrorServicio,
+  esNoAutorizado,
   validarRespuesta,
+  validarRespuestaAutenticada,
 } from '../services/respuesta-servicio';
 import { aFormaConsumidores, aQueryCrud } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
@@ -29,7 +31,7 @@ export class OrdenadoresService {
 
   async consultarInfoSupervisorContrato(id: number): Promise<any> {
     try {
-      const response = validarRespuesta(
+      const response = validarRespuestaAutenticada(
         await this.gestionContractualCrud.get<ContratoResponse>(
           `${RECURSOS_CRUD.ordenador}/`,
           {
@@ -86,6 +88,7 @@ export class OrdenadoresService {
       if (error instanceof NotFoundException) {
         throw error;
       }
+      if (esNoAutorizado(error)) throw error;
       if (error instanceof ErrorServicio) {
         if (error.status === 404) {
           throw new NotFoundException(

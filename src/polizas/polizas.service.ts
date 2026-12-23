@@ -3,6 +3,7 @@ import { GestionContractualCrudService } from '../services/gestion-contractual-c
 import { MetodoHttp, OpcionesSolicitud } from '../services/servicio-http.base';
 import {
   ErrorServicio,
+  NoAutorizadoException,
   validarRespuesta,
 } from '../services/respuesta-servicio';
 import {
@@ -80,6 +81,11 @@ export class PolizasService {
         const { body } = await this.crear(ruta, amparo);
         creados.push(body.Data);
       } catch (error) {
+        // Si todavía no se creó ninguno, un 401 del CRUD detiene el lote y
+        // responde 401 (#439). Si ya se creó alguno, sigue como antes (206).
+        if (creados.length === 0 && this.esRechazoDeAutenticacion(error)) {
+          throw new NoAutorizadoException('gestion_contractual_crud');
+        }
         errores.push({ amparo, error: this.mensajeDeError(error) });
       }
     }
@@ -106,6 +112,13 @@ export class PolizasService {
         Metadata: { total: creados.length },
       },
     };
+  }
+
+  private esRechazoDeAutenticacion(error: unknown): boolean {
+    return (
+      error instanceof HttpException &&
+      error.getStatus() === HttpStatus.UNAUTHORIZED
+    );
   }
 
   private mensajeDeError(error: unknown): string {
