@@ -11,8 +11,9 @@ import { environment } from 'src/environments/environment';
  *
  * Cada fila reproduce una fila de las matrices validadas de la documentación
  * (Rectoría, IDEXUD). En Rectoría la máquina termina en MINUTA_APROBADA, que el MID registra
- * sin actor cuando firman las dos partes (C17); en IDEXUD también, de forma automática cuando
- * firma el jefe de la Oficina de Extensión (E18).
+ * sin actor cuando firman las dos partes (C17); en IDEXUD también, cuando firma el jefe de la
+ * Oficina de Extensión (E18).
+ * Los pasos sin actor (C17, E9, E18) los registra el MID en la misma solicitud de la firma.
  * El tramo posterior (registro de la póliza y acta de aprobación) no se incluye.
  * Una transición que no figura en la tabla no está permitida.
  */
@@ -311,7 +312,7 @@ const TRANSICIONES_IDEXUD: TransicionEstado[] = [
     estadoGeneral: EG.POR_SUSCRIBIR,
   },
   {
-    // E9: se encadena a la firma del contratista.
+    // E9: lo registra el MID en la misma solicitud de la firma del contratista (E7).
     origen: [EI.FIRMADO_CONTRATISTA],
     evento: EVENTOS.AUTOMATICO,
     actividad: 'Sin etiqueta en el diagrama',
@@ -391,7 +392,8 @@ const TRANSICIONES_IDEXUD: TransicionEstado[] = [
     estadoGeneral: EG.POR_SUSCRIBIR,
   },
   {
-    // E18: se encadena a la firma del jefe (ya firmó el contratista en E7). Fin de la máquina.
+    // E18: lo registra el MID en la misma solicitud de la firma del jefe (E16); el contratista
+    // ya firmó en E7. Fin de la máquina.
     origen: [EI.FIRMADO_JEFE],
     evento: EVENTOS.AUTOMATICO,
     actividad: 'SÍ (Ambas firmas completas)',
@@ -444,12 +446,13 @@ function cumpleFirmas(t: TransicionEstado, historial: number[]): boolean {
 }
 
 /**
- * Fila que registra el MID y no un cliente: el paso automático que depende de que la ronda
- * tenga las dos firmas (C17 de Rectoría, → MINUTA_APROBADA). El MID la registra en la misma
- * solicitud de la segunda firma; por eso `validarCambioEstado` la rechaza si llega de un cliente.
+ * Fila que registra el MID y no un cliente: el paso automático tras una firma. En Rectoría,
+ * C17 (→ MINUTA_APROBADA, cuando la ronda tiene las dos firmas); en IDEXUD, E9 (→ validación
+ * de firma del supervisor) y E18 (→ MINUTA_APROBADA). El MID la registra en la misma
+ * solicitud de la firma; por eso `validarCambioEstado` la rechaza si llega de un cliente.
  */
 export function registraElServidor(t: TransicionEstado): boolean {
-  return t.evento === EVENTOS.AUTOMATICO && t.firmas === 'completas';
+  return t.evento === EVENTOS.AUTOMATICO;
 }
 
 function filasDelServidorDesde(
@@ -462,8 +465,8 @@ function filasDelServidorDesde(
 }
 
 /**
- * Indica si, tras registrar `estado` (una firma), el MID debe leer el historial para decidir
- * el cierre automático: hay una fila del servidor activa desde ese estado.
+ * Indica si, tras registrar `estado` (una firma), el MID debe registrar un paso automático:
+ * hay una fila del servidor activa desde ese estado.
  */
 export function puedeCerrarseTrasFirma(
   unidadEjecutora: number,
@@ -473,8 +476,9 @@ export function puedeCerrarseTrasFirma(
 }
 
 /**
- * Cierre que el MID registra tras la firma que dejó el contrato en `estado`, o `null` si
- * falta una firma de la ronda. `historial` termina en `estado`, del más antiguo al actual.
+ * Paso automático que el MID registra tras la firma que dejó el contrato en `estado`, o
+ * `null` si no aplica (en Rectoría, si falta una firma de la ronda). `historial` termina en
+ * `estado`, del más antiguo al actual.
  */
 export function cierreTrasFirma(
   unidadEjecutora: number,
@@ -515,7 +519,8 @@ export type ValidacionCambioEstado =
  *   (transición no permitida, o el contrato cambió de estado antes de esta solicitud).
  * - `rol`: la transición existe, pero el rol no está autorizado para registrarla.
  *   Las filas sin actor (paso automático) aceptan el rol de quien encadena el paso,
- *   salvo las que registra el MID (`registraElServidor`, C17): ningún cliente las registra.
+ *   salvo las que registra el MID (`registraElServidor`: C17, E9, E18): ningún cliente las
+ *   registra.
  *
  * `historial` son los estados internos del contrato, del más antiguo al actual; decide
  * las filas que dependen de las firmas de la ronda (C15–C17). Sin él se toma solo el
