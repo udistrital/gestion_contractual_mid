@@ -1,7 +1,11 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { AutenticacionMidService } from '../services/autenticacion-mid.service';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
-import { validarRespuesta } from '../services/respuesta-servicio';
+import {
+  ErrorServicio,
+  NoAutorizadoException,
+  validarRespuesta,
+} from '../services/respuesta-servicio';
 import { Wso2OauthService } from '../services/wso2-oauth.service';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 
@@ -98,6 +102,14 @@ export class SupervisorPrincipalService {
         }),
       );
     } catch (error) {
+      // 401 del CRUD (#439): sale como 401, no como 502.
+      if (
+        error instanceof ErrorServicio &&
+        error.respondio &&
+        error.status === HttpStatus.UNAUTHORIZED
+      ) {
+        throw new NoAutorizadoException('gestion_contractual_crud');
+      }
       this.logger.error(
         `No se pudieron consultar los supervisores del contrato ${contratoId}: ${(error as Error)?.message ?? error}`,
       );

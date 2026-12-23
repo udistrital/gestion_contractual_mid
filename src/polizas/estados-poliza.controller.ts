@@ -66,7 +66,8 @@ export class EstadosPolizaController {
   @ApiResponse({ status: 400, description: 'poliza_id inválido' })
   @ApiResponse({
     status: 401,
-    description: 'Token ausente, inválido o expirado',
+    description:
+      'Token ausente, inválido o expirado, en la sesión o en gestion_contractual_crud',
   })
   @ApiResponse({
     status: 404,
@@ -116,7 +117,8 @@ export class EstadosPolizaController {
   })
   @ApiResponse({
     status: 401,
-    description: 'Token ausente, inválido o expirado',
+    description:
+      'Token ausente, inválido o expirado, en la sesión o en gestion_contractual_crud',
   })
   @ApiResponse({
     status: 403,

@@ -8,6 +8,8 @@ import {
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
 import {
   ErrorServicio,
+  esNoAutorizado,
+  NoAutorizadoException,
   validarRespuesta,
 } from '../services/respuesta-servicio';
 import { RespuestaServicio } from '../services/servicio-http.base';
@@ -152,7 +154,7 @@ export class EstadosPolizaService {
         ids.POR_REGISTRAR_ACTA,
         actor,
       );
-    } catch {
+    } catch (error) {
       const desactivada = await this.desactivarSinFallar(
         RECURSOS_CRUD.poliza,
         poliza.id,
@@ -163,11 +165,20 @@ export class EstadosPolizaService {
             ? 'se desactivó la póliza'
             : 'NO se pudo desactivar la póliza'),
       );
+      const data = { poliza_id: poliza.id, poliza_desactivada: desactivada };
+      if (esNoAutorizado(error)) {
+        throw this.noAutorizado(
+          desactivada
+            ? 'la póliza se desactivó y no quedó registrada'
+            : `la póliza ${poliza.id} quedó activa sin estado`,
+          data,
+        );
+      }
       throw this.errorServicioExterno(
         desactivada
           ? 'No se pudo registrar el estado de la póliza; la póliza se desactivó y no quedó registrada'
           : `No se pudo registrar el estado de la póliza y tampoco desactivarla: la póliza ${poliza.id} quedó activa sin estado`,
-        { poliza_id: poliza.id, poliza_desactivada: desactivada },
+        data,
       );
     }
     return this.respuestaCreada(poliza, this.aEstado(estado, ids));
@@ -257,14 +268,21 @@ export class EstadosPolizaService {
         Number(estado.id),
       );
       if (revertido) throw error;
+      const data = {
+        poliza_id: id,
+        estado: 'POR_REGISTRAR_ACTA',
+        poliza_actualizada: false,
+      };
+      if (esNoAutorizado(error)) {
+        throw this.noAutorizado(
+          'la póliza quedó en POR_REGISTRAR_ACTA sin la edición',
+          data,
+        );
+      }
       throw this.errorServicioExterno(
         `No se pudo actualizar la póliza y tampoco devolverla a REGISTRADA: quedó en ` +
           'POR_REGISTRAR_ACTA sin la edición. Vuelva a guardar los cambios y cargue el acta',
-        {
-          poliza_id: id,
-          estado: 'POR_REGISTRAR_ACTA',
-          poliza_actualizada: false,
-        },
+        data,
       );
     }
 
@@ -452,25 +470,35 @@ export class EstadosPolizaService {
             ids,
           ),
         );
-      } catch {
+      } catch (error) {
         const actaDesactivada = acta
           ? await this.desactivarSinFallar(
               RECURSOS_CRUD.documentoContrato,
               acta.id,
             )
           : null;
+        const data = {
+          poliza_id: polizaId,
+          ...(acta && {
+            acta_id: acta.id,
+            acta_desactivada: actaDesactivada,
+          }),
+        };
+        if (esNoAutorizado(error)) {
+          throw this.noAutorizado(
+            'la póliza no cambió de estado' +
+              (actaDesactivada === false
+                ? ` y el acta ${acta.id} quedó activa`
+                : ''),
+            data,
+          );
+        }
         throw this.errorServicioExterno(
           `No se pudo registrar ${transicion.destino}; la póliza no cambió de estado` +
             (actaDesactivada === false
               ? ` y el acta ${acta.id} quedó activa`
               : ''),
-          {
-            poliza_id: polizaId,
-            ...(acta && {
-              acta_id: acta.id,
-              acta_desactivada: actaDesactivada,
-            }),
-          },
+          data,
         );
       }
     }
@@ -502,17 +530,25 @@ export class EstadosPolizaService {
             ids,
           ),
         );
-      } catch {
+      } catch (error) {
+        const data = {
+          poliza_id: polizaId,
+          estado: transicion.destino,
+          pendiente: transicion.siguiente,
+          ...(acta && { acta_id: acta.id }),
+          actas_sin_desactivar: sinDesactivar,
+        };
+        if (esNoAutorizado(error)) {
+          throw this.noAutorizado(
+            `la póliza quedó en ${transicion.destino} sin ${transicion.siguiente}; ` +
+              `repita ${transicion.evento} para completarlo`,
+            data,
+          );
+        }
         throw this.errorServicioExterno(
           `La póliza quedó en ${transicion.destino}, pero no se pudo registrar ${transicion.siguiente}. ` +
             `Repita ${transicion.evento} para completarlo`,
-          {
-            poliza_id: polizaId,
-            estado: transicion.destino,
-            pendiente: transicion.siguiente,
-            ...(acta && { acta_id: acta.id }),
-            actas_sin_desactivar: sinDesactivar,
-          },
+          data,
         );
       }
     }
@@ -1143,6 +1179,18 @@ export class EstadosPolizaService {
     try {
       return validarRespuesta(await peticion());
     } catch (error) {
+      // Un 401 del CRUD (token ausente, inválido o vencido, #439) sale como 401 con el
+      // formato del MID, sin el cuerpo del CRUD ni el token.
+      if (
+        error instanceof ErrorServicio &&
+        error.respondio &&
+        error.status === HttpStatus.UNAUTHORIZED
+      ) {
+        this.logger.warn(
+          `gestion_contractual_crud rechazó la autenticación al ${operacion}`,
+        );
+        throw new NoAutorizadoException('gestion_contractual_crud');
+      }
       if (
         error instanceof ErrorServicio &&
         error.respondio &&
@@ -1252,6 +1300,18 @@ export class EstadosPolizaService {
   private unidadSinFlujo(unidad: number) {
     return this.noProcesable(
       `La unidad ejecutora ${unidad} no tiene definido el flujo del acta de aprobación de póliza`,
+    );
+  }
+
+  /**
+   * 401 del CRUD a mitad de una operación ya iniciada: el mismo mensaje de
+   * NoAutorizadoException, más lo que se hizo para no dejarla a medias.
+   */
+  private noAutorizado(detalle: string, data: Record<string, unknown>) {
+    return this.error(
+      HttpStatus.UNAUTHORIZED,
+      `${new NoAutorizadoException('gestion_contractual_crud').message}: ${detalle}`,
+      data,
     );
   }
 

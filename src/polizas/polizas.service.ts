@@ -187,6 +187,14 @@ export class PolizasService {
         body: this.aRespuestaConsumidores(data),
       };
     } catch (error) {
+      // 401 del CRUD (#439): formato del MID, sin el cuerpo del CRUD.
+      if (
+        error instanceof ErrorServicio &&
+        error.respondio &&
+        error.status === HttpStatus.UNAUTHORIZED
+      ) {
+        throw new NoAutorizadoException('gestion_contractual_crud');
+      }
       // Error HTTP del CRUD (400, 404, 500...): se propaga tal cual.
       if (error instanceof ErrorServicio && error.respondio) {
         throw new HttpException(error.data, error.status);

@@ -127,7 +127,8 @@ export class PolizasController {
   @ApiResponse({ status: 400, description: 'Cuerpo inválido (MID o CRUD)' })
   @ApiResponse({
     status: 401,
-    description: 'Token ausente, inválido o expirado',
+    description:
+      'Token ausente, inválido o expirado, en la sesión o en gestion_contractual_crud',
   })
   @ApiResponse({
     status: 403,
@@ -201,7 +202,8 @@ export class PolizasController {
   })
   @ApiResponse({
     status: 401,
-    description: 'Token ausente, inválido o expirado',
+    description:
+      'Token ausente, inválido o expirado, en la sesión o en gestion_contractual_crud',
   })
   @ApiResponse({
     status: 403,

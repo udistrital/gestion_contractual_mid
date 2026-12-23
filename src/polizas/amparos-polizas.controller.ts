@@ -153,6 +153,11 @@ export class AmparosPolizasController {
   @ApiResponse({ status: 200, description: 'Amparo actualizado' })
   @ApiResponse({ status: 400, description: 'id no entero o body inválido' })
   @ApiResponse({ status: 404, description: 'Amparo no encontrado (CRUD)' })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async actualizar(@Param('id', ParseIntPipe) id: number, @Body() body: any) {
     try {
       const { body: respuesta } = await this.polizasService.actualizar(
@@ -191,6 +196,11 @@ export class AmparosPolizasController {
   @ApiResponse({ status: 200, description: 'Amparo eliminado (activo=false)' })
   @ApiResponse({ status: 400, description: 'id no entero' })
   @ApiResponse({ status: 404, description: 'Amparo no encontrado (CRUD)' })
+  @ApiResponse({
+    status: 401,
+    description:
+      'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
+  })
   async eliminar(@Param('id', ParseIntPipe) id: number) {
     try {
       const { body: respuesta } = await this.polizasService.eliminar(
