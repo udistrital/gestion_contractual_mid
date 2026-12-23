@@ -29,6 +29,8 @@ jest.mock(
           EN_REVISION_ABOGADO: 99003,
           APROBADO_ABOGADO: 99004,
           FIRMADO_JEFE: 99005,
+          EN_VALIDACION_FIRMA_SUPERVISOR: 99006,
+          VALIDADA_SUPERVISOR: 99007,
         },
       },
     };
@@ -443,17 +445,25 @@ describe('ContratoGeneralService', () => {
   describe('registrarEstado', () => {
     const SUSCRITO = 6774;
     const POR_SUSCRIBIR = 6773;
-    const { BORRADOR, EN_REVISION_JEFE, EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA, EN_REVISION_SUPERVISOR } = {
+    const {
+      BORRADOR,
+      EN_REVISION_JEFE,
+      EN_FIRMA_CONTRATISTA,
+      FIRMADO_CONTRATISTA,
+      EN_REVISION_SUPERVISOR,
+      EN_VALIDACION_FIRMA_SUPERVISOR,
+    } = {
       BORRADOR: 6799,
       EN_REVISION_JEFE: 6800,
       EN_FIRMA_CONTRATISTA: 6802,
       FIRMADO_CONTRATISTA: 6804,
       EN_REVISION_SUPERVISOR: 99001,
+      EN_VALIDACION_FIRMA_SUPERVISOR: 99006,
     };
-    // IDEXUD (E9): tras la firma del contratista pasa a revisión del supervisor en SUSCRITO.
+    // IDEXUD (E7): con la firma del contratista pasa a SUSCRITO.
     const cambio = {
       estado_parametro_id: SUSCRITO,
-      estado_interno_parametro_id: EN_REVISION_SUPERVISOR,
+      estado_interno_parametro_id: FIRMADO_CONTRATISTA,
       usuario_id: 7,
       usuario_rol: 'PROVEEDOR',
     };
@@ -462,10 +472,10 @@ describe('ContratoGeneralService', () => {
         Data: { id: 42, unidad_ejecutora_id: 6819, vigencia_id: 9001, numero_contrato: null, ...extra },
       },
     });
-    // El MID lee el contrato y su estado interno actual (por defecto FIRMADO_CONTRATISTA).
+    // El MID lee el contrato y su estado interno actual (por defecto EN_FIRMA_CONTRATISTA).
     const responder = (
       extra: Record<string, unknown> = {},
-      actual: number | null = FIRMADO_CONTRATISTA,
+      actual: number | null = EN_FIRMA_CONTRATISTA,
     ) =>
       crudGetMock.mockImplementation(async (url: string) =>
         url === 'estados-contrato/'
@@ -499,14 +509,14 @@ describe('ContratoGeneralService', () => {
     });
 
     it('un estado que no es SUSCRITO solo se registra', async () => {
-      // E7 de IDEXUD: el contratista firma y sigue en POR SUSCRIBIR.
+      // E2 de IDEXUD: el abogado(a) envía la minuta a revisión del supervisor.
       const aprobar = {
         ...cambio,
         estado_parametro_id: POR_SUSCRIBIR,
-        estado_interno_parametro_id: FIRMADO_CONTRATISTA,
-        usuario_rol: 'PROVEEDOR',
+        estado_interno_parametro_id: EN_REVISION_SUPERVISOR,
+        usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD',
       };
-      responder({}, EN_FIRMA_CONTRATISTA);
+      responder({}, BORRADOR);
 
       const resultado = await service.registrarEstado(42, aprobar);
 
@@ -693,8 +703,6 @@ describe('ContratoGeneralService', () => {
         responder({}, EN_FIRMA_CONTRATISTA);
         await rechazo(403, 'JEFE_CONTRATACION_RECTOR', {
           ...cambio,
-          estado_parametro_id: POR_SUSCRIBIR,
-          estado_interno_parametro_id: FIRMADO_CONTRATISTA,
           usuario_rol: 'JEFE_CONTRATACION_RECTOR',
         });
       });
@@ -733,7 +741,7 @@ describe('ContratoGeneralService', () => {
         responder({ numero_contrato: 'ID-1' }, 6804);
         await service.registrarEstado(42, {
           estado_parametro_id: SUSCRITO,
-          estado_interno_parametro_id: EN_REVISION_SUPERVISOR,
+          estado_interno_parametro_id: EN_VALIDACION_FIRMA_SUPERVISOR,
           usuario_id: 7,
           usuario_rol: 'PROVEEDOR',
         });
