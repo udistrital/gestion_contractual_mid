@@ -363,13 +363,14 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
       ).toEqual({ permitido: false, motivo: 'estado' });
     });
 
-    it('el MID solo lee el historial para el cierre tras una firma de Rectoría', () => {
+    it('el MID registra un paso automático solo tras las firmas (Rectoría e IDEXUD)', () => {
       expect(puedeCerrarse(UE.RECTORIA, EI.FIRMADO_ORDENADOR)).toBe(true);
       expect(puedeCerrarse(UE.RECTORIA, EI.FIRMADO_CONTRATISTA)).toBe(true);
       expect(puedeCerrarse(UE.RECTORIA, EI.EN_FIRMA_ORDENADOR)).toBe(false);
       expect(puedeCerrarse(UE.RECTORIA, ID_CONTRAPARTES)).toBe(false);
-      // IDEXUD no tiene cierre del servidor: su paso automático lo encadena el MF.
-      expect(puedeCerrarse(UE.IDEXUD, EI.FIRMADO_CONTRATISTA)).toBe(false);
+      // IDEXUD: tras la firma del contratista el MID registra E9.
+      expect(puedeCerrarse(UE.IDEXUD, EI.FIRMADO_CONTRATISTA)).toBe(true);
+      expect(puedeCerrarse(UE.IDEXUD, EI.EN_FIRMA_CONTRATISTA)).toBe(false);
     });
 
     it('C17 no se registra mientras falte una firma', () => {
@@ -700,23 +701,34 @@ describe('IDEXUD (matriz v5) con los ids de los estados nuevos', () => {
     ).toEqual({ permitido: false, motivo: 'rol' });
   });
 
-  it('E9 y E18: los pasos automáticos los registra quien encadena la firma', () => {
+  it('E9 y E18: los registra el MID tras la firma y ningún cliente puede registrarlos', () => {
     expect(
-      validar(
+      maquina.cierreTrasFirma(UE.IDEXUD, EI.FIRMADO_CONTRATISTA, [
         EI.FIRMADO_CONTRATISTA,
-        ID.EN_VALIDACION_FIRMA_SUPERVISOR,
-        EG.SUSCRITO,
-        ROLES.PROVEEDOR,
-      ).permitido,
-    ).toBe(true);
+      ]),
+    ).toMatchObject({
+      destino: ID.EN_VALIDACION_FIRMA_SUPERVISOR,
+      estadoGeneral: EG.SUSCRITO,
+    });
     expect(
-      validar(
-        ID.FIRMADO_JEFE,
-        EI.MINUTA_APROBADA,
-        EG.SUSCRITO,
-        ROLES.JEFE_IDEXUD,
-      ).permitido,
+      maquina.cierreTrasFirma(UE.IDEXUD, ID.FIRMADO_JEFE, [ID.FIRMADO_JEFE]),
+    ).toMatchObject({ destino: EI.MINUTA_APROBADA, estadoGeneral: EG.SUSCRITO });
+    expect(
+      maquina.puedeCerrarseTrasFirma(UE.IDEXUD, ID.FIRMADO_JEFE),
     ).toBe(true);
+    Object.values(ROLES).forEach((rol) => {
+      expect(
+        validar(
+          EI.FIRMADO_CONTRATISTA,
+          ID.EN_VALIDACION_FIRMA_SUPERVISOR,
+          EG.SUSCRITO,
+          rol,
+        ),
+      ).toEqual({ permitido: false, motivo: 'rol' });
+      expect(
+        validar(ID.FIRMADO_JEFE, EI.MINUTA_APROBADA, EG.SUSCRITO, rol),
+      ).toEqual({ permitido: false, motivo: 'rol' });
+    });
   });
 
   it('el supervisor no actúa en Rectoría ni el jefe de Rectoría en IDEXUD', () => {
