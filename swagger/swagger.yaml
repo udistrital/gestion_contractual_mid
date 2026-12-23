@@ -834,7 +834,9 @@ paths:
         '400':
           description: Cuerpo inválido (MID o CRUD)
         '401':
-          description: Token ausente, inválido o expirado
+          description: >-
+            Token ausente, inválido o expirado, en la sesión o en
+            gestion_contractual_crud
         '403':
           description: Rol ajeno al usuario, rol no autorizado o unidad no autorizada
         '404':
@@ -917,7 +919,9 @@ paths:
         '400':
           description: id no entero, cuerpo inválido o cambio de contrato
         '401':
-          description: Token ausente, inválido o expirado
+          description: >-
+            Token ausente, inválido o expirado, en la sesión o en
+            gestion_contractual_crud
         '403':
           description: Rol ajeno al usuario, rol no autorizado o unidad no autorizada
         '404':
@@ -1034,6 +1038,10 @@ paths:
           description: Amparo actualizado
         '400':
           description: id no entero o body inválido
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
         '404':
           description: Amparo no encontrado (CRUD)
         '409':
@@ -1062,6 +1070,10 @@ paths:
           description: Amparo eliminado (activo=false)
         '400':
           description: id no entero
+        '401':
+          description: >-
+            gestion_contractual_crud rechazó la autenticación (token ausente,
+            inválido o vencido)
         '404':
           description: Amparo no encontrado (CRUD)
         '409':
@@ -1117,7 +1129,9 @@ paths:
         '400':
           description: poliza_id inválido
         '401':
-          description: Token ausente, inválido o expirado
+          description: >-
+            Token ausente, inválido o expirado, en la sesión o en
+            gestion_contractual_crud
         '404':
           description: La póliza no existe o está inactiva
         '500':
@@ -1180,7 +1194,9 @@ paths:
             Cuerpo inválido, evento no aceptado, motivo o documento faltante o
             que no aplica
         '401':
-          description: Token ausente, inválido o expirado
+          description: >-
+            Token ausente, inválido o expirado, en la sesión o en
+            gestion_contractual_crud
         '403':
           description: >-
             Rol ajeno al usuario, rol no autorizado, unidad no autorizada o el

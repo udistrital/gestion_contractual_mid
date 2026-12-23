@@ -131,7 +131,10 @@ Aplica en `GET /contratos-generales`, `GET /contratos-generales/:id`,
 `GET /estados`, `GET /ordenadores/contrato/:id`, `GET /supervisores/contrato/:id`,
 `POST /amparos-polizas` y `GET /variables-clausulas`. En `POST /amparos-polizas`,
 si ya se creó algún amparo del lote, la respuesta sigue siendo la parcial (206).
-Los demás errores no cambian.
+También en el flujo de póliza (#447): `POST`, `PUT` y `GET /polizas`,
+`GET` y `POST /polizas/estados`, y `PUT` y `DELETE /amparos-polizas`, incluida la
+lectura del guard de amparos. Ver «Pólizas: estados del acta» para el 401 a mitad
+de una operación. Los demás errores no cambian.
 
 Pruebas: `src/contexto-solicitud/contexto-solicitud.spec.ts`,
 `src/services/reenvio-token.spec.ts` y `test/reenvio-token.nock-e2e-spec.ts`.
@@ -196,7 +199,8 @@ Solo Rectoría. La tabla está en `src/polizas/maquina-estados-poliza.ts`, separ
 - Orden de escrituras: acta nueva → estado → desactivar actas anteriores → estado siguiente. Si falla el estado, se desactiva el acta nueva; si falla desactivar las anteriores, responde `201` con `actas_sin_desactivar`; si falla `EN_REVISION_SUPERVISOR`, responde `502` con la póliza en `ACTA_APROBADA_JEFE` y repetir `aprobar` completa solo ese paso. La póliza nunca queda en revisión sin acta. En `POST /polizas`, si no se registra `POR_REGISTRAR_ACTA`, la póliza se desactiva (borrado lógico).
 - **Amparos de la póliza:** `POST`, `PUT` y `DELETE /amparos-polizas` responden `409` y no escriben nada si alguna póliza afectada es de Rectoría y no está en `POR_REGISTRAR_ACTA` ni `RECHAZADA` (en `REGISTRADA` tampoco: el acta cargada ya tiene los amparos; para cambiarlos se edita la póliza). El MID consulta lo guardado, no confía en el cuerpo: en `POST` valida las pólizas de todos los amparos del lote antes de crear ninguno; en `PUT` la póliza donde está hoy el amparo y la que llega en `poliza_id`, así no se mueve un amparo hacia una póliza bloqueada ni se saca de ella; en `DELETE` la póliza del amparo guardado. Si no puede consultar el amparo, la póliza, su contrato o su estado responde `502` y no escribe. Siguen como antes los amparos sin póliza, las pólizas de IDEXUD, las de Rectoría sin estado con el contrato fuera de 6817 y las que no existen o están inactivas (el CRUD responde). Lo hace `BloqueoAmparosPolizaGuard`.
 - **Limitación:** la regla está en el MID. Quien escriba directo en `gestion_contractual_crud` (`/v1/amparos-polizas`) todavía puede cambiar los amparos de una póliza en revisión o aprobada; cerrarlo exige una regla en el CRUD o que solo el MID tenga acceso a esas rutas.
-- Códigos: `400` cuerpo inválido, `401` token, `403` rol, unidad o no es el supervisor principal, `404` póliza o contrato inexistente, `409` transición no permitida, repetida o fuera de turno, `enviar-a-jefe` sin acta activa o `PUT` en un estado no editable, `422` contrato fuera de 6817, unidad sin el flujo o contrato sin supervisor principal con documento, `500` configuración incompleta, `502` falla de un servicio externo.
+- **Token y 401 del CRUD (#439):** todas las llamadas del flujo al CRUD (pólizas, estados, actas, amparos, supervisores, contrato y estado del contrato) llevan el `Authorization` recibido, también la lectura del guard de amparos y las escrituras que deshacen una falla. Si el CRUD responde 401 antes de escribir, el MID responde `401` y nada cambia. Si lo responde a mitad de una operación, se deshace lo hecho como en una falla y el `401` dice cómo quedó, en `Message` y en `Data` (p. ej. *…: la póliza se desactivó y no quedó registrada*). Si el segundo estado de `aprobar` recibe 401, la póliza queda en `ACTA_APROBADA_JEFE` y repetir `aprobar` lo completa, igual que con un `502`. Si lo que deshace también recibe 401, el mensaje dice qué quedó sin deshacer. El token no se escribe en logs ni en respuestas. Pruebas: `test/polizas-token.nock-e2e-spec.ts`.
+- Códigos: `400` cuerpo inválido, `401` token (sesión o `gestion_contractual_crud`), `403` rol, unidad o no es el supervisor principal, `404` póliza o contrato inexistente, `409` transición no permitida, repetida o fuera de turno, `enviar-a-jefe` sin acta activa o `PUT` en un estado no editable, `422` contrato fuera de 6817, unidad sin el flujo o contrato sin supervisor principal con documento, `500` configuración incompleta, `502` falla de un servicio externo.
 
 ## Estado CI
 
