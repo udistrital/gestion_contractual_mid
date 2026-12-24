@@ -4,6 +4,8 @@ import { ConfigModule } from '@nestjs/config';
 import request from 'supertest';
 import nock from 'nock';
 import { PolizasModule } from './../src/polizas/polizas.module';
+import { environment } from '../src/environments/environment';
+import { ENTORNO_POLIZAS_PRUEBA } from './utils/entorno-polizas';
 
 // e2e sin red real: controllers + service + axios reales, gestion_contractual_crud
 // simulado con nock. Verifica que el MID traduce rutas, filtros y cuerpos al
@@ -36,6 +38,7 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
               // variables el MID no arranca.
               PARAMETROS_CRUD_SERVICE: 'http://parametros.test/v1/',
               ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test/',
+              ...ENTORNO_POLIZAS_PRUEBA,
             }),
           ],
         }),
@@ -89,55 +92,33 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
       expect(crud.isDone()).toBe(true);
     });
 
-    it('POST 201: envía el contrato como { id }', async () => {
-      const poliza = { contrato_general_id: 10, numero_poliza: 'P-1' };
-      const crud = nock(CRUD)
-        .post('/polizas', { ...poliza, contrato_general_id: { id: 10 } })
-        .reply(201, {
-          Success: true,
-          Status: '201',
-          Data: { id: 3, contrato_general_id: { id: 10 } },
-        });
+    it('POST 401: sin token no llega al CRUD', async () => {
+      const crud = nock(CRUD).post(/.*/).reply(201, {});
 
-      const res = await request(app.getHttpServer())
+      await request(app.getHttpServer())
         .post('/polizas')
-        .send(poliza)
-        .expect(201);
+        .send({
+          contrato_general_id: 10,
+          usuario_id: 7,
+          usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+        })
+        .expect(401);
 
-      expect(res.body.Data).toEqual({ id: 3, contrato_general_id: 10 });
-      expect(res.body.Status).toBe(201);
-      expect(crud.isDone()).toBe(true);
+      expect(crud.isDone()).toBe(false);
     });
 
-    it('POST 400: propaga el error de validación del CRUD sin reintentar', async () => {
-      const error = {
-        Success: false,
-        Status: 400,
-        Message: 'contrato_general_id es requerido',
-        Data: 'contrato_general_id es requerido',
-      };
-      const crud = nock(CRUD).post('/polizas').times(1).reply(400, error);
+    it('PUT 401: sin token no llega al CRUD', async () => {
+      const crud = nock(CRUD).put(/.*/).reply(200, {});
 
-      const res = await request(app.getHttpServer())
-        .post('/polizas')
-        .send({})
-        .expect(400);
+      await request(app.getHttpServer())
+        .put('/polizas/9')
+        .send({
+          numero_poliza: 'X',
+          usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+        })
+        .expect(401);
 
-      expect(res.body).toEqual(error);
-      expect(crud.isDone()).toBe(true);
-    });
-
-    it('PUT 404: propaga póliza no encontrada', async () => {
-      nock(CRUD)
-        .put('/polizas/999', { numero_poliza: 'X' })
-        .reply(404, { Success: false, Status: 404, Message: 'No encontrada' });
-
-      const res = await request(app.getHttpServer())
-        .put('/polizas/999')
-        .send({ numero_poliza: 'X' })
-        .expect(404);
-
-      expect(res.body.Message).toBe('No encontrada');
+      expect(crud.isDone()).toBe(false);
     });
 
     it('PUT 400: id no entero no llega al CRUD', async () => {
@@ -190,7 +171,10 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
         })
         .reply(201, { Status: '201', Data: { id: 1 } });
       nock(CRUD)
-        .post('/amparos-polizas', { contrato_general_id: { id: 10 }, amparo_id: 0 })
+        .post('/amparos-polizas', {
+          contrato_general_id: { id: 10 },
+          amparo_id: 0,
+        })
         .reply(400, { Status: '400', Message: 'amparo_id es obligatorio' });
 
       const res = await request(app.getHttpServer())
@@ -209,8 +193,36 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
       });
     });
 
+    // Antes de PUT y DELETE el MID consulta el amparo guardado y, si tiene póliza, la póliza y su contrato.
+    const amparoGuardadoSinPoliza = (id: number) =>
+      nock(CRUD)
+        .get(`/amparos-polizas/${id}`)
+        .reply(200, {
+          Success: true,
+          Status: '200',
+          Data: { id, poliza_id: null },
+        });
+
     it('PUT 200: vincula el amparo a la póliza', async () => {
       const cambios = { poliza_id: 3, valor: 1000 };
+      amparoGuardadoSinPoliza(5);
+      nock(CRUD)
+        .get('/polizas/3')
+        .reply(200, {
+          Success: true,
+          Status: '200',
+          Data: { id: 3, activo: true, contrato_general_id: { id: 10 } },
+        });
+      nock(CRUD)
+        .get('/contratos-generales/10')
+        .reply(200, {
+          Success: true,
+          Status: '200',
+          Data: {
+            id: 10,
+            unidad_ejecutora_id: environment.UNIDADES_EJECUTORAS.IDEXUD,
+          },
+        });
       const crud = nock(CRUD)
         .put('/amparos-polizas/5', { ...cambios, poliza_id: { id: 3 } })
         .reply(200, {
@@ -228,6 +240,7 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
     });
 
     it('DELETE 200: borrado lógico', async () => {
+      amparoGuardadoSinPoliza(5);
       const crud = nock(CRUD)
         .delete('/amparos-polizas/5')
         .reply(200, {
@@ -245,6 +258,7 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
     });
 
     it('DELETE 500: no reintenta escrituras', async () => {
+      amparoGuardadoSinPoliza(5);
       const crud = nock(CRUD)
         .delete('/amparos-polizas/5')
         .times(2)

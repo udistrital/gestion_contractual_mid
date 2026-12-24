@@ -5,6 +5,8 @@ export const RECURSOS_CRUD = {
   ordenador: 'ordenadores',
   poliza: 'polizas',
   amparoPoliza: 'amparos-polizas',
+  estadoPoliza: 'estados-poliza',
+  documentoContrato: 'documentos-contratos',
   especificacionTecnica: 'especificaciones-tecnicas',
   supervisor: 'supervisores',
   tablerosContratos: 'tableros/contratos',
