@@ -23,6 +23,14 @@ jest.mock(
           ENVIADO_SIN_APROBACION: 99998,
           EN_REVISION_CONTRAPARTES: 99997,
           MINUTA_APROBADA: 99996,
+          // IDEXUD (matriz v5): estados nuevos aún sin id en Parámetros.
+          EN_REVISION_SUPERVISOR: 99001,
+          APROBADO_SUPERVISOR: 99002,
+          EN_REVISION_ABOGADO: 99003,
+          APROBADO_ABOGADO: 99004,
+          FIRMADO_JEFE: 99005,
+          EN_VALIDACION_FIRMA_SUPERVISOR: 99006,
+          VALIDADA_SUPERVISOR: 99007,
         },
       },
     };
@@ -437,14 +445,22 @@ describe('ContratoGeneralService', () => {
   describe('registrarEstado', () => {
     const SUSCRITO = 6774;
     const POR_SUSCRIBIR = 6773;
-    const { BORRADOR, EN_REVISION_JEFE, APROBADO_JEFE, EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA } = {
+    const {
+      BORRADOR,
+      EN_REVISION_JEFE,
+      EN_FIRMA_CONTRATISTA,
+      FIRMADO_CONTRATISTA,
+      EN_REVISION_SUPERVISOR,
+      EN_VALIDACION_FIRMA_SUPERVISOR,
+    } = {
       BORRADOR: 6799,
       EN_REVISION_JEFE: 6800,
-      APROBADO_JEFE: 6809,
       EN_FIRMA_CONTRATISTA: 6802,
       FIRMADO_CONTRATISTA: 6804,
+      EN_REVISION_SUPERVISOR: 99001,
+      EN_VALIDACION_FIRMA_SUPERVISOR: 99006,
     };
-    // IDEXUD: el contratista firma y el contrato queda en SUSCRITO.
+    // IDEXUD (E7): con la firma del contratista pasa a SUSCRITO.
     const cambio = {
       estado_parametro_id: SUSCRITO,
       estado_interno_parametro_id: FIRMADO_CONTRATISTA,
@@ -493,14 +509,14 @@ describe('ContratoGeneralService', () => {
     });
 
     it('un estado que no es SUSCRITO solo se registra', async () => {
-      // E4 de IDEXUD: el jefe aprueba.
+      // E2 de IDEXUD: el abogado(a) envía la minuta a revisión del supervisor.
       const aprobar = {
         ...cambio,
         estado_parametro_id: POR_SUSCRIBIR,
-        estado_interno_parametro_id: APROBADO_JEFE,
-        usuario_rol: 'JEFE_CONTRATACION_IDEXUD',
+        estado_interno_parametro_id: EN_REVISION_SUPERVISOR,
+        usuario_rol: 'ABOGADO_CONTRATACION_IDEXUD',
       };
-      responder({}, EN_REVISION_JEFE);
+      responder({}, BORRADOR);
 
       const resultado = await service.registrarEstado(42, aprobar);
 
@@ -526,7 +542,8 @@ describe('ContratoGeneralService', () => {
         { unidad_ejecutora_id: 6819, vigencia_id: 9001, estado: SUSCRITO },
       );
       expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', { numero_contrato: 'ID-3' });
-      expect(orden).toEqual(['put', 'estado']);
+      // La firma (E7) y, en la misma solicitud, la validación del supervisor (E9).
+      expect(orden).toEqual(['put', 'estado', 'estado']);
       expect(resultado.numero_contrato).toBe('ID-3');
     });
 
@@ -538,7 +555,7 @@ describe('ContratoGeneralService', () => {
       expect(resultado.numero_contrato).toBe('ID-1');
       expect(conteoPostMock).not.toHaveBeenCalled();
       expect(crudPutMock).not.toHaveBeenCalled();
-      expect(crudPostMock).toHaveBeenCalledTimes(1);
+      expect(crudPostMock).toHaveBeenCalledTimes(2);
     });
 
     it('al pasar a SUSCRITO con una unidad dinámica, resuelve el prefijo desde Parámetros', async () => {
@@ -684,7 +701,7 @@ describe('ContratoGeneralService', () => {
       });
 
       it('403 si el rol no está autorizado para la transición', async () => {
-        responder();
+        responder({}, EN_FIRMA_CONTRATISTA);
         await rechazo(403, 'JEFE_CONTRATACION_RECTOR', {
           ...cambio,
           usuario_rol: 'JEFE_CONTRATACION_RECTOR',
@@ -719,17 +736,6 @@ describe('ContratoGeneralService', () => {
           url === 'estados-contrato/' ? { data: { Data: [{}] } } : contrato(),
         );
         await rechazo(409, 'estado actual');
-      });
-
-      it('acepta el paso automático encadenado por quien firma (E12 de IDEXUD)', async () => {
-        responder({ numero_contrato: 'ID-1' }, 6804);
-        await service.registrarEstado(42, {
-          estado_parametro_id: SUSCRITO,
-          estado_interno_parametro_id: 6801,
-          usuario_id: 7,
-          usuario_rol: 'PROVEEDOR',
-        });
-        expect(crudPostMock).toHaveBeenCalledTimes(1);
       });
 
       it('Rectoría tras una firma: lee el historial y solo la parte que no ha firmado lo toma (C15, C16)', async () => {
@@ -778,6 +784,157 @@ describe('ContratoGeneralService', () => {
         expect(error.getResponse().Message).toContain('se completó su aprobación');
         expect(crudPostMock).toHaveBeenCalledTimes(1);
         expect(crudPostMock.mock.calls[0][1].estado_interno_parametro_id).toBe(99996);
+      });
+    });
+
+    describe('pasos automáticos de IDEXUD tras las firmas (E9, E18)', () => {
+      const IDEXUD = 6819;
+      const EN_VALIDACION = 99006;
+      const FIRMADO_JEFE = 99005;
+      const MINUTA_APROBADA = 99996;
+      const firmaContratista = {
+        estado_parametro_id: SUSCRITO,
+        estado_interno_parametro_id: FIRMADO_CONTRATISTA,
+        usuario_id: 7,
+        usuario_rol: 'PROVEEDOR',
+      };
+      const firmaJefe = {
+        ...firmaContratista,
+        estado_interno_parametro_id: FIRMADO_JEFE,
+        usuario_rol: 'JEFE_CONTRATACION_IDEXUD',
+      };
+      // Estados internos del contrato en el CRUD, del más antiguo al actual: cada POST agrega
+      // el suyo. `fallas` hace fallar los primeros intentos de escribir el paso automático.
+      let estados: number[];
+      const crud = (ids: number[], rol = 'PROVEEDOR', fallas = 0) => {
+        estados = [...ids];
+        crudGetMock.mockImplementation(async (url: string, opciones: any) =>
+          url !== 'estados-contrato/'
+            ? contrato({ unidad_ejecutora_id: IDEXUD, numero_contrato: 'ID-1' })
+            : opciones.params.query.includes('actual:true')
+              ? {
+                  data: {
+                    Data: [
+                      {
+                        id: estados.length,
+                        estado_interno_parametro_id: estados[estados.length - 1],
+                        actual: true,
+                        usuario_id: 7,
+                        usuario_rol: rol,
+                      },
+                    ],
+                  },
+                }
+              : { data: { Data: estados.map((id) => ({ estado_interno_parametro_id: id })) } },
+        );
+        crudPostMock.mockImplementation(async (_url: string, cuerpo: any) => {
+          const automatico = [EN_VALIDACION, MINUTA_APROBADA].includes(
+            cuerpo.estado_interno_parametro_id,
+          );
+          if (automatico && fallas > 0) {
+            fallas--;
+            throw errorCrud(500);
+          }
+          estados.push(cuerpo.estado_interno_parametro_id);
+          return { data: { Data: { id: estados.length } } };
+        });
+      };
+      const escritos = () =>
+        crudPostMock.mock.calls.map(([, cuerpo]) => cuerpo.estado_interno_parametro_id);
+      const leyoHistorial = () =>
+        crudGetMock.mock.calls.some(
+          ([url, opciones]) => url === 'estados-contrato/' && opciones?.params?.order === 'asc',
+        );
+
+      it('E7+E9: la firma del contratista registra también la validación del supervisor, sin leer el historial', async () => {
+        crud([EN_FIRMA_CONTRATISTA]);
+
+        const resultado = await service.registrarEstado(42, firmaContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, EN_VALIDACION]);
+        expect(crudPostMock).toHaveBeenLastCalledWith(
+          'estados-contrato/',
+          expect.objectContaining({ estado_parametro_id: SUSCRITO, usuario_rol: 'PROVEEDOR' }),
+        );
+        expect(resultado.cierre).toEqual({
+          estado_interno_parametro_id: EN_VALIDACION,
+          estado_parametro_id: SUSCRITO,
+        });
+        expect(leyoHistorial()).toBe(false);
+      });
+
+      it('E16+E18: la firma del jefe registra también MINUTA_APROBADA, a nombre del jefe', async () => {
+        crud([EN_REVISION_JEFE], 'JEFE_CONTRATACION_IDEXUD');
+
+        const resultado = await service.registrarEstado(42, firmaJefe);
+
+        expect(escritos()).toEqual([FIRMADO_JEFE, MINUTA_APROBADA]);
+        expect(crudPostMock).toHaveBeenLastCalledWith(
+          'estados-contrato/',
+          expect.objectContaining({ usuario_rol: 'JEFE_CONTRATACION_IDEXUD' }),
+        );
+        expect(resultado.cierre).toEqual({
+          estado_interno_parametro_id: MINUTA_APROBADA,
+          estado_parametro_id: SUSCRITO,
+        });
+      });
+
+      it('si E9 falla dos veces propaga el error del CRUD; la firma ya quedó registrada', async () => {
+        crud([EN_FIRMA_CONTRATISTA], 'PROVEEDOR', 2);
+
+        const error = await service.registrarEstado(42, firmaContratista).catch((e) => e);
+
+        expect(error.getStatus()).toBe(500);
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA, EN_VALIDACION, EN_VALIDACION]);
+        expect(estados[estados.length - 1]).toBe(FIRMADO_CONTRATISTA);
+      });
+
+      describe('firma registrada sin su paso automático (falló E9 o E18)', () => {
+        it('al repetir la firma del contratista, registra solo E9 y responde como una firma exitosa', async () => {
+          crud([EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA]);
+
+          const resultado = await service.registrarEstado(42, firmaContratista);
+
+          expect(escritos()).toEqual([EN_VALIDACION]);
+          expect(resultado).toEqual({
+            estado: expect.objectContaining({ estado_interno_parametro_id: EN_VALIDACION }),
+            numero_contrato: 'ID-1',
+            cierre: { estado_interno_parametro_id: EN_VALIDACION, estado_parametro_id: SUSCRITO },
+          });
+        });
+
+        it('al repetir la firma del jefe, registra solo E18', async () => {
+          crud([EN_REVISION_JEFE, FIRMADO_JEFE], 'JEFE_CONTRATACION_IDEXUD');
+
+          const resultado = await service.registrarEstado(42, firmaJefe);
+
+          expect(escritos()).toEqual([MINUTA_APROBADA]);
+          expect(resultado.cierre).toEqual({
+            estado_interno_parametro_id: MINUTA_APROBADA,
+            estado_parametro_id: SUSCRITO,
+          });
+        });
+
+        it('con otra solicitud (incluido un cliente que envía E9), registra E9 a nombre de quien firmó y responde 409', async () => {
+          crud([EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA]);
+
+          const error = await service
+            .registrarEstado(42, {
+              ...firmaContratista,
+              estado_interno_parametro_id: EN_VALIDACION,
+              usuario_id: 9,
+              usuario_rol: 'SUPERVISOR',
+            })
+            .catch((e) => e);
+
+          expect(error.getStatus()).toBe(409);
+          expect(error.getResponse().Message).toContain('validación de firma del supervisor');
+          expect(escritos()).toEqual([EN_VALIDACION]);
+          expect(crudPostMock).toHaveBeenLastCalledWith(
+            'estados-contrato/',
+            expect.objectContaining({ usuario_id: 7, usuario_rol: 'PROVEEDOR' }),
+          );
+        });
       });
     });
 

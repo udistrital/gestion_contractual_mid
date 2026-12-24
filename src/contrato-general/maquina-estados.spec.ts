@@ -21,9 +21,9 @@ const {
 } = environment;
 
 describe('maquina-estados del MID (copia de la tabla del MF)', () => {
-  it('tiene el flujo de Rectoría (17 filas) e IDEXUD (16 filas) y ninguna otra unidad', () => {
+  it('tiene el flujo de Rectoría (17 filas) e IDEXUD (19 filas) y ninguna otra unidad', () => {
     expect(TRANSICIONES[UE.RECTORIA]).toHaveLength(17);
-    expect(TRANSICIONES[UE.IDEXUD]).toHaveLength(14);
+    expect(TRANSICIONES[UE.IDEXUD]).toHaveLength(19);
     expect(Object.keys(TRANSICIONES).map(Number).sort()).toEqual(
       [UE.RECTORIA, UE.IDEXUD].sort(),
     );
@@ -363,13 +363,14 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
       ).toEqual({ permitido: false, motivo: 'estado' });
     });
 
-    it('el MID solo lee el historial para el cierre tras una firma de Rectoría', () => {
+    it('el MID registra un paso automático solo tras las firmas (Rectoría e IDEXUD)', () => {
       expect(puedeCerrarse(UE.RECTORIA, EI.FIRMADO_ORDENADOR)).toBe(true);
       expect(puedeCerrarse(UE.RECTORIA, EI.FIRMADO_CONTRATISTA)).toBe(true);
       expect(puedeCerrarse(UE.RECTORIA, EI.EN_FIRMA_ORDENADOR)).toBe(false);
       expect(puedeCerrarse(UE.RECTORIA, ID_CONTRAPARTES)).toBe(false);
-      // IDEXUD no tiene cierre del servidor: su paso automático lo encadena el MF.
-      expect(puedeCerrarse(UE.IDEXUD, EI.FIRMADO_CONTRATISTA)).toBe(false);
+      // IDEXUD: tras la firma del contratista el MID registra E9.
+      expect(puedeCerrarse(UE.IDEXUD, EI.FIRMADO_CONTRATISTA)).toBe(true);
+      expect(puedeCerrarse(UE.IDEXUD, EI.EN_FIRMA_CONTRATISTA)).toBe(false);
     });
 
     it('C17 no se registra mientras falte una firma', () => {
@@ -495,5 +496,258 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
         ROLES.JEFE_IDEXUD,
       ),
     ).toEqual({ permitido: false, motivo: 'estado' });
+  });
+});
+
+describe('IDEXUD (matriz v5) con los ids de los estados nuevos', () => {
+  const ID = {
+    EN_REVISION_SUPERVISOR: 99001,
+    APROBADO_SUPERVISOR: 99002,
+    EN_REVISION_ABOGADO: 99003,
+    APROBADO_ABOGADO: 99004,
+    FIRMADO_JEFE: 99005,
+    EN_VALIDACION_FIRMA_SUPERVISOR: 99006,
+    VALIDADA_SUPERVISOR: 99007,
+  };
+  let maquina: typeof import('./maquina-estados');
+  let estadosInternos: Record<string, number>;
+  let originales: Record<string, number>;
+
+  beforeAll(() => {
+    // Igual que arriba: copia aislada de la tabla con los ids asignados, restaurados en afterAll.
+    jest.isolateModules(() => {
+      estadosInternos = require('src/environments/environment').environment
+        .ESTADOS_INTERNOS;
+      originales = Object.fromEntries(
+        Object.keys(ID).map((clave) => [clave, estadosInternos[clave]]),
+      );
+      Object.assign(estadosInternos, ID);
+      maquina = require('./maquina-estados');
+    });
+  });
+
+  afterAll(() => Object.assign(estadosInternos, originales));
+
+  const validar = (
+    actual: number,
+    destino: number,
+    general: number,
+    rol: string,
+  ) =>
+    maquina.validarCambioEstado(UE.IDEXUD, actual, destino, general, rol);
+
+  it('IDEXUD no necesita el historial: cada revisión del supervisor tiene sus estados', () => {
+    [
+      ID.EN_REVISION_SUPERVISOR,
+      ID.APROBADO_SUPERVISOR,
+      ID.EN_VALIDACION_FIRMA_SUPERVISOR,
+      ID.VALIDADA_SUPERVISOR,
+      EI.EN_REVISION_JEFE,
+    ].forEach((estado) =>
+      expect(maquina.requiereHistorial(UE.IDEXUD, estado)).toBe(false),
+    );
+  });
+
+  it('E7: la firma del contratista pasa a SUSCRITO', () => {
+    expect(
+      validar(
+        EI.EN_FIRMA_CONTRATISTA,
+        EI.FIRMADO_CONTRATISTA,
+        EG.SUSCRITO,
+        ROLES.PROVEEDOR,
+      ).permitido,
+    ).toBe(true);
+    expect(
+      validar(
+        EI.EN_FIRMA_CONTRATISTA,
+        EI.FIRMADO_CONTRATISTA,
+        EG.POR_SUSCRIBIR,
+        ROLES.PROVEEDOR,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+  });
+
+  it('E5: el rechazo del supervisor en la revisión de la minuta va a RECHAZADO', () => {
+    expect(
+      validar(
+        ID.EN_REVISION_SUPERVISOR,
+        EI.RECHAZADO,
+        EG.POR_SUSCRIBIR,
+        ROLES.SUPERVISOR,
+      ).permitido,
+    ).toBe(true);
+    expect(
+      validar(
+        ID.EN_REVISION_SUPERVISOR,
+        EI.EN_FIRMA_CONTRATISTA,
+        EG.POR_SUSCRIBIR,
+        ROLES.SUPERVISOR,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+  });
+
+  it('E10 y E11: el supervisor valida la firma desde EN_VALIDACION_FIRMA_SUPERVISOR', () => {
+    expect(
+      validar(
+        ID.EN_VALIDACION_FIRMA_SUPERVISOR,
+        ID.VALIDADA_SUPERVISOR,
+        EG.SUSCRITO,
+        ROLES.SUPERVISOR,
+      ).permitido,
+    ).toBe(true);
+    expect(
+      validar(
+        ID.EN_VALIDACION_FIRMA_SUPERVISOR,
+        EI.EN_FIRMA_CONTRATISTA,
+        EG.POR_SUSCRIBIR,
+        ROLES.SUPERVISOR,
+      ).permitido,
+    ).toBe(true);
+    // Desde la validación de la firma no se rechaza a RECHAZADO ni se aprueba a APROBADO_SUPERVISOR.
+    [
+      [EI.RECHAZADO, EG.POR_SUSCRIBIR],
+      [ID.APROBADO_SUPERVISOR, EG.SUSCRITO],
+    ].forEach(([destino, general]) =>
+      expect(
+        validar(
+          ID.EN_VALIDACION_FIRMA_SUPERVISOR,
+          destino,
+          general,
+          ROLES.SUPERVISOR,
+        ),
+      ).toEqual({ permitido: false, motivo: 'estado' }),
+    );
+    // La revisión de la minuta ya no aprueba en SUSCRITO.
+    expect(
+      validar(
+        ID.EN_REVISION_SUPERVISOR,
+        ID.APROBADO_SUPERVISOR,
+        EG.SUSCRITO,
+        ROLES.SUPERVISOR,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+  });
+
+  it('E6 y E12: cada aprobación del supervisor envía a su destino', () => {
+    expect(
+      validar(
+        ID.APROBADO_SUPERVISOR,
+        EI.EN_FIRMA_CONTRATISTA,
+        EG.POR_SUSCRIBIR,
+        ROLES.SUPERVISOR,
+      ).permitido,
+    ).toBe(true);
+    expect(
+      validar(
+        ID.VALIDADA_SUPERVISOR,
+        ID.EN_REVISION_ABOGADO,
+        EG.SUSCRITO,
+        ROLES.SUPERVISOR,
+      ).permitido,
+    ).toBe(true);
+    expect(
+      validar(
+        ID.APROBADO_SUPERVISOR,
+        ID.EN_REVISION_ABOGADO,
+        EG.SUSCRITO,
+        ROLES.SUPERVISOR,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+  });
+
+  it('E14: el abogado(a) devuelve a la validación de firma del supervisor', () => {
+    expect(
+      validar(
+        ID.EN_REVISION_ABOGADO,
+        ID.EN_VALIDACION_FIRMA_SUPERVISOR,
+        EG.SUSCRITO,
+        ROLES.ABOGADO_IDEXUD,
+      ).permitido,
+    ).toBe(true);
+    expect(
+      validar(
+        ID.EN_REVISION_ABOGADO,
+        ID.EN_REVISION_SUPERVISOR,
+        EG.SUSCRITO,
+        ROLES.ABOGADO_IDEXUD,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+  });
+
+  it('E17: el rechazo del jefe va a RECHAZADO en POR SUSCRIBIR y ya no vuelve al abogado(a)', () => {
+    expect(
+      validar(
+        EI.EN_REVISION_JEFE,
+        EI.RECHAZADO,
+        EG.POR_SUSCRIBIR,
+        ROLES.JEFE_IDEXUD,
+      ).permitido,
+    ).toBe(true);
+    expect(
+      validar(
+        EI.EN_REVISION_JEFE,
+        ID.EN_REVISION_ABOGADO,
+        EG.SUSCRITO,
+        ROLES.JEFE_IDEXUD,
+      ),
+    ).toEqual({ permitido: false, motivo: 'estado' });
+    expect(
+      validar(
+        EI.EN_REVISION_JEFE,
+        EI.RECHAZADO,
+        EG.POR_SUSCRIBIR,
+        ROLES.ABOGADO_IDEXUD,
+      ),
+    ).toEqual({ permitido: false, motivo: 'rol' });
+  });
+
+  it('E9 y E18: los registra el MID tras la firma y ningún cliente puede registrarlos', () => {
+    expect(
+      maquina.cierreTrasFirma(UE.IDEXUD, EI.FIRMADO_CONTRATISTA, [
+        EI.FIRMADO_CONTRATISTA,
+      ]),
+    ).toMatchObject({
+      destino: ID.EN_VALIDACION_FIRMA_SUPERVISOR,
+      estadoGeneral: EG.SUSCRITO,
+    });
+    expect(
+      maquina.cierreTrasFirma(UE.IDEXUD, ID.FIRMADO_JEFE, [ID.FIRMADO_JEFE]),
+    ).toMatchObject({ destino: EI.MINUTA_APROBADA, estadoGeneral: EG.SUSCRITO });
+    expect(
+      maquina.puedeCerrarseTrasFirma(UE.IDEXUD, ID.FIRMADO_JEFE),
+    ).toBe(true);
+    Object.values(ROLES).forEach((rol) => {
+      expect(
+        validar(
+          EI.FIRMADO_CONTRATISTA,
+          ID.EN_VALIDACION_FIRMA_SUPERVISOR,
+          EG.SUSCRITO,
+          rol,
+        ),
+      ).toEqual({ permitido: false, motivo: 'rol' });
+      expect(
+        validar(ID.FIRMADO_JEFE, EI.MINUTA_APROBADA, EG.SUSCRITO, rol),
+      ).toEqual({ permitido: false, motivo: 'rol' });
+    });
+  });
+
+  it('el supervisor no actúa en Rectoría ni el jefe de Rectoría en IDEXUD', () => {
+    expect(
+      validar(
+        ID.EN_REVISION_SUPERVISOR,
+        ID.APROBADO_SUPERVISOR,
+        EG.POR_SUSCRIBIR,
+        ROLES.JEFE_RECTORIA,
+      ),
+    ).toEqual({ permitido: false, motivo: 'rol' });
+    expect(
+      maquina.validarCambioEstado(
+        UE.RECTORIA,
+        EI.EN_REVISION_JEFE,
+        EI.APROBADO_JEFE,
+        EG.POR_SUSCRIBIR,
+        ROLES.SUPERVISOR,
+      ),
+    ).toEqual({ permitido: false, motivo: 'rol' });
   });
 });

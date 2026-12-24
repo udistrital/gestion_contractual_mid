@@ -474,7 +474,9 @@ export class ContratoGeneralController {
       'desde su estado interno actual debe existir una transición hacia estado_interno_parametro_id, ' +
       'con ese estado_parametro_id y autorizada para usuario_rol. ' +
       'En Rectoría, si la firma completa las dos de la ronda, registra además el cierre ' +
-      '(MINUTA_APROBADA, C17), que ningún cliente puede registrar.',
+      '(MINUTA_APROBADA, C17). En IDEXUD, tras la firma del contratista registra además ' +
+      'EN_VALIDACION_FIRMA_SUPERVISOR (E9) y tras la del jefe MINUTA_APROBADA (E18). ' +
+      'Ningún cliente puede registrar esos pasos automáticos.',
   })
   @ApiQuery({
     name: 'contrato_id',
@@ -492,8 +494,9 @@ export class ContratoGeneralController {
   @ApiResponse({
     status: 201,
     description:
-      'Estado registrado; Data = { estado, numero_contrato } y, si el MID registró el cierre ' +
-      'tras la segunda firma, cierre = { estado_interno_parametro_id, estado_parametro_id }',
+      'Estado registrado; Data = { estado, numero_contrato } y, si el MID registró un paso ' +
+      'automático tras la firma (C17, E9, E18), cierre = { estado_interno_parametro_id, ' +
+      'estado_parametro_id }',
   })
   @ApiResponse({
     status: 400,
