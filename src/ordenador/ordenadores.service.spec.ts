@@ -130,7 +130,6 @@ describe('OrdenadoresService', () => {
     expect(ordenadorMidMock).toHaveBeenCalledWith(
       expect.stringMatching(/\/ordenadores\/203$/),
     );
-    // Es el ordenador guardado, aunque hoy el cargo tenga otro.
     expect(ordenadorMidMock).not.toHaveBeenCalledWith(
       expect.stringContaining('rol-ordenador/actual'),
     );
@@ -145,7 +144,6 @@ describe('OrdenadoresService', () => {
   });
 
   it('un id que no era de un ordenador vigente al registrar y coincide con un cargo responde el ordenador vigente del cargo', async () => {
-    // 3 es el rol VICERRECTOR; ordenadores/3 es otra persona (rol 5, 2017).
     filaCrud(3, '2026-12-22T17:00:00Z');
 
     const resultado = await service.getSupervisorData(42);

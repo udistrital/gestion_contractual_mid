@@ -95,12 +95,6 @@ export class OrdenadoresService {
     }
   }
 
-  /**
-   * Ordenador guardado en el contrato (consulta). ordenador_argo_id es el id
-   * del ordenador asignado (ordenadores/{id}), el mismo que lee la minuta. Un
-   * id que coincide con un cargo es del ordenador si este estaba vigente el día
-   * del registro; si no, es el cargo y se responde su ordenador vigente.
-   */
   private async detalleOrdenador(fila: {
     ordenador_argo_id?: number | null;
     fecha_creacion?: string;
@@ -142,7 +136,6 @@ export class OrdenadoresService {
     if (ordenador && (!esRol || vigenteAlGuardar)) return ordenador;
     if (!esRol) return null;
 
-    // El id es el cargo: se responde su ordenador vigente.
     const actual = validarRespuesta(
       await this.ordenadorSupervisorMid.get<ContratoResponse>(
         `/rol-ordenador/actual?rol=${valor}`,
