@@ -38,7 +38,6 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
               // variables el MID no arranca.
               PARAMETROS_CRUD_SERVICE: 'http://parametros.test/v1/',
               ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test/',
-              // Ids ficticios de los estados de póliza (#447).
               ...ENTORNO_POLIZAS_PRUEBA,
             }),
           ],
@@ -93,9 +92,6 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
       expect(crud.isDone()).toBe(true);
     });
 
-    // POST y PUT validan token, rol, unidad y estado (#447): sus casos están en
-    // estados-poliza.nock-e2e-spec.ts. Aquí solo se verifica que sin token no
-    // llegan al CRUD.
     it('POST 401: sin token no llega al CRUD', async () => {
       const crud = nock(CRUD).post(/.*/).reply(201, {});
 
@@ -197,8 +193,7 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
       });
     });
 
-    // #447: antes de PUT y DELETE el MID consulta el amparo guardado y, si tiene póliza o
-    // la recibe, la póliza y su contrato (ver amparos-polizas-bloqueo.nock-e2e-spec.ts).
+    // Antes de PUT y DELETE el MID consulta el amparo guardado y, si tiene póliza, la póliza y su contrato.
     const amparoGuardadoSinPoliza = (id: number) =>
       nock(CRUD)
         .get(`/amparos-polizas/${id}`)
@@ -211,7 +206,6 @@ describe('Pólizas y amparos-polizas (e2e con nock)', () => {
     it('PUT 200: vincula el amparo a la póliza', async () => {
       const cambios = { poliza_id: 3, valor: 1000 };
       amparoGuardadoSinPoliza(5);
-      // Póliza de IDEXUD: sin flujo del acta, no se consultan estados.
       nock(CRUD)
         .get('/polizas/3')
         .reply(200, {

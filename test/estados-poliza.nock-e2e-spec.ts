@@ -16,8 +16,6 @@ import {
   TIPO_ACTA_PRUEBA,
 } from './utils/entorno-polizas';
 
-// e2e sin red real (#447): controladores, servicio, validación y axios reales;
-// gestion_contractual_crud en memoria detrás de nock, y WSO2 y autenticacion_mid simulados.
 const CRUD = 'http://crud.test/v1';
 
 const RECTORIA = environment.UNIDADES_EJECUTORAS.RECTORIA;
@@ -36,7 +34,6 @@ const ROLES_POR_TOKEN: Record<string, string[]> = {
   'abogado-idexud': [ABOGADO_IDEXUD],
 };
 
-// Documentos ficticios que autenticacion_mid devuelve por token.
 const DOCUMENTO_POR_TOKEN: Record<string, string> = {
   supervisor: '1000000001',
   'supervisor-2': '1000000002',
@@ -103,7 +100,6 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       .conContrato(CONTRATO, RECTORIA, MINUTA_APROBADA)
       .conContrato(CONTRATO_IDEXUD, IDEXUD, BORRADOR)
       .conContrato(CONTRATO_BORRADOR, RECTORIA, BORRADOR)
-      // Contrato con dos supervisores: el principal es el de menor id.
       .conSupervisor(CONTRATO, 1000000001)
       .conSupervisor(CONTRATO, 1000000002);
 
@@ -182,7 +178,6 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     );
   const enviar = (polizaId: number) =>
     evento(polizaId, { evento: 'enviar-a-jefe', ...abogado }, 'abogado');
-  /** Envío al jefe desde RECHAZADA, con el acta corregida y firmada. */
   const reenviar = (polizaId: number, n: number) =>
     evento(
       polizaId,
@@ -256,7 +251,6 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     await actualizar(id).expect(409);
 
     await rechazar(id).expect(201);
-    // Se mantiene en RECHAZADA hasta que se envía de nuevo con el acta corregida.
     expect((await consultar(id).expect(200)).body.Data.acciones).toEqual([
       {
         evento: 'enviar-a-jefe',
@@ -790,7 +784,6 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       await actualizar(id).expect(502);
       crud.fallar({ metodo: 'put', recurso: 'polizas', status: 400, veces: 1 });
       await actualizar(id).expect(400);
-      // El PUT fallido no dejó la póliza en POR_REGISTRAR_ACTA: se puede enviar.
       expect(await estadoActual(id)).toBe('REGISTRADA');
       await enviar(id).expect(201);
       crud.fallar({

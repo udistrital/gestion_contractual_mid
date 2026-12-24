@@ -1,8 +1,3 @@
-/**
- * Variables del flujo de pólizas (#447) para las pruebas. Los ids son ficticios: los estados
- * de la póliza y el tipo del acta aún no existen en Parámetros, y el rol del supervisor no
- * está definido.
- */
 export const ESTADOS_POLIZA_PRUEBA = {
   POR_REGISTRAR_ACTA: 90000,
   REGISTRADA: 90001,
@@ -27,7 +22,6 @@ export const ENTORNO_POLIZAS_PRUEBA: Record<string, string> = {
   POLIZA_ROL_SUPERVISOR: ROL_SUPERVISOR_PRUEBA,
 };
 
-/** Variables de prueba sin las indicadas. */
 export const entornoSin = (...variables: string[]): Record<string, string> =>
   Object.fromEntries(
     Object.entries(ENTORNO_POLIZAS_PRUEBA).filter(

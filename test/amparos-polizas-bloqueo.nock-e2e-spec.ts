@@ -15,9 +15,6 @@ import {
   ESTADOS_POLIZA_PRUEBA as E,
 } from './utils/entorno-polizas';
 
-// #447: las rutas de amparos del MID responden 409 si el amparo es, o pasaría a ser, de
-// una póliza de Rectoría que no está en POR_REGISTRAR_ACTA ni RECHAZADA. CRUD en memoria
-// detrás de nock; controlador, guard y servicios reales.
 const CRUD = 'http://crud.test/v1';
 
 const RECTORIA = environment.UNIDADES_EJECUTORAS.RECTORIA;
@@ -29,28 +26,24 @@ const CONTRATO = 42;
 const CONTRATO_IDEXUD = 43;
 const CONTRATO_BORRADOR = 44;
 
-// Pólizas por estado.
 const P_POR_REGISTRAR = 501;
 const P_RECHAZADA = 502;
 const P_REGISTRADA = 503;
 const P_EN_REVISION_JEFE = 504;
 const P_APROBADA = 505;
 const P_IDEXUD = 506;
-/** Rectoría, sin estados y con el contrato fuera de MINUTA_APROBADA: sin flujo. */
 const P_SIN_ESTADO = 507;
-/** Rectoría, sin estados y con el contrato en MINUTA_APROBADA: POR_REGISTRAR_ACTA inferido. */
 const P_INFERIDA = 508;
 
-// Amparos.
-const A_LIBRE = 801; // de P_POR_REGISTRAR
-const A_BLOQUEADO = 802; // de P_EN_REVISION_JEFE
+const A_LIBRE = 801;
+const A_BLOQUEADO = 802;
 const A_SIN_POLIZA = 803;
-const A_IDEXUD = 804; // de P_IDEXUD
-const A_REGISTRADA = 805; // de P_REGISTRADA
-const A_APROBADA = 806; // de P_APROBADA
-const A_RECHAZADA = 807; // de P_RECHAZADA
-const A_SIN_ESTADO = 808; // de P_SIN_ESTADO
-const A_INFERIDA = 809; // de P_INFERIDA
+const A_IDEXUD = 804;
+const A_REGISTRADA = 805;
+const A_APROBADA = 806;
+const A_RECHAZADA = 807;
+const A_SIN_ESTADO = 808;
+const A_INFERIDA = 809;
 
 describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con nock)', () => {
   let app: INestApplication;
@@ -230,7 +223,6 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
       expect(rechazada.status).toBe(200);
       expect(amparo(A_LIBRE).valor).toBe(2000);
       expect(amparo(A_RECHAZADA).valor).toBe(3000);
-      // Editar los amparos no cambia el estado: la póliza sigue en RECHAZADA.
       expect(crud.escrituras()).toEqual([
         `PUT amparos-polizas/${A_LIBRE}`,
         `PUT amparos-polizas/${A_RECHAZADA}`,

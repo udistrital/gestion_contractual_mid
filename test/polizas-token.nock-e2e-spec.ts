@@ -14,9 +14,6 @@ import {
   ROL_SUPERVISOR_PRUEBA,
 } from './utils/entorno-polizas';
 
-// #447 con #439: el flujo del acta de póliza reenvía al CRUD el token recibido (middleware
-// global del AppModule) y un 401 del CRUD sale como 401, sin dejar la póliza o el acta a
-// medias. CRUD en memoria detrás de nock; WSO2 y autenticacion_mid simulados. Tokens ficticios.
 const CRUD = 'http://crud.test';
 
 const ENTORNO = {
@@ -204,7 +201,6 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
         d.activo !== false,
     );
 
-  /** Todas las llamadas al CRUD llevan exactamente el token de la petición. */
   function esperarToken(llamadas: typeof recibidas, usuario: string) {
     expect(llamadas.length).toBeGreaterThan(0);
     expect(llamadas.filter((l) => l.authorization !== token(usuario))).toEqual(
@@ -212,7 +208,6 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
     );
   }
 
-  /** La respuesta y los logs no contienen ningún token. */
   function esperarSinToken(respuesta: request.Response) {
     expect(JSON.stringify(respuesta.body)).not.toContain('ficticio');
     expect(JSON.stringify(respuesta.headers)).not.toContain('ficticio');
@@ -256,7 +251,6 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
       const creada = await paso(crearPoliza(), 'abogado', 201);
       const id = creada.body.Data.id as number;
       await paso(registrarActa(id, 1), 'abogado', 201);
-      // Edición en REGISTRADA: estado, PUT de la póliza y desactivación del acta.
       await paso(editar(id), 'abogado', 200);
       await paso(registrarActa(id, 2), 'abogado', 201);
       await paso(
@@ -270,7 +264,6 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
         'jefe',
         201,
       );
-      // El supervisor: lee los supervisores del contrato para saber si es el principal.
       await paso(consultar(id, 'supervisor'), 'supervisor', 200);
       await paso(
         evento(id, { evento: 'aprobar', ...supervisor }, 'supervisor'),
@@ -340,7 +333,6 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
 
       expect(respuesta.status).toBe(502);
       esperarToken(llamadas, 'abogado');
-      // Se creó el acta, falló el estado y se desactivó el acta, con el mismo token.
       expect(
         llamadas.map((l) => l.metodo + ' ' + l.ruta.split('/')[0]),
       ).toEqual(

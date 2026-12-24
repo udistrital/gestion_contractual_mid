@@ -1,10 +1,4 @@
-/**
- * gestion_contractual_crud en memoria para las pruebas del flujo de pólizas (#447): contratos,
- * estados del contrato, supervisores, pólizas, estados de póliza, documentos de contrato y amparos, con el formato
- * de consulta del CRUD (query=campo:valor, sortby, order, limit) y borrado lógico en DELETE.
- * Las pruebas unitarias lo usan detrás de un GestionContractualCrudService simulado; las e2e,
- * detrás de nock.
- */
+/** gestion_contractual_crud en memoria: formato de consulta del CRUD (query, sortby, order, limit) y borrado lógico en DELETE. */
 
 export type MetodoCrud = 'get' | 'post' | 'put' | 'delete';
 
@@ -79,7 +73,7 @@ export class CrudPolizasEnMemoria {
     return this;
   }
 
-  /** Supervisor del contrato; el documento es numérico, como en supervisor_contrato. */
+  /** El documento es numérico, como en supervisor_contrato. */
   conSupervisor(
     contratoId: number,
     documento: number | null,
@@ -96,7 +90,6 @@ export class CrudPolizasEnMemoria {
     return this;
   }
 
-  /** Amparo del contrato; sin póliza si `polizaId` es null. */
   conAmparo(
     contratoId: number,
     polizaId: number | null,
