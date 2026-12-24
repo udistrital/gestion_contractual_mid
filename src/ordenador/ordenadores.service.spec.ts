@@ -118,7 +118,7 @@ describe('OrdenadoresService', () => {
     });
   });
 
-  it('consulta el ordenador del contrato en /ordenadores y lo completa con el ordenador de esa llave (#450)', async () => {
+  it('consulta el ordenador del contrato en /ordenadores y lo completa con el ordenador de ese id', async () => {
     filaCrud(203, '2025-03-10T09:00:00Z');
 
     const resultado = await service.getSupervisorData(42);
@@ -144,7 +144,7 @@ describe('OrdenadoresService', () => {
     });
   });
 
-  it('con el rol guardado (formato anterior) responde el ordenador vigente del rol, no el ordenador de esa llave', async () => {
+  it('un id que no era de un ordenador vigente al registrar y coincide con un cargo responde el ordenador vigente del cargo', async () => {
     // 3 es el rol VICERRECTOR; ordenadores/3 es otra persona (rol 5, 2017).
     filaCrud(3, '2026-12-22T17:00:00Z');
 
@@ -159,7 +159,7 @@ describe('OrdenadoresService', () => {
     );
   });
 
-  it('una llave que coincide con un id de rol se toma como llave si ese ordenador estaba vigente al guardar', async () => {
+  it('un id que coincide con un cargo es del ordenador si este estaba vigente al registrar', async () => {
     filaCrud(5, '2025-06-01T08:00:00Z');
 
     const resultado = await service.getSupervisorData(42);
@@ -170,7 +170,7 @@ describe('OrdenadoresService', () => {
     );
   });
 
-  it('responde 404 si la llave no existe y no es un rol', async () => {
+  it('responde 404 si el id no es de un ordenador ni de un cargo', async () => {
     filaCrud(999, '2026-12-22T17:00:00Z');
 
     const error = await service.getSupervisorData(42).catch((e) => e);
