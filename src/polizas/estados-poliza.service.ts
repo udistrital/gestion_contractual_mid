@@ -364,8 +364,9 @@ export class EstadosPolizaService {
       estado.actual,
       cambio.evento,
     );
-    // Solo las acciones del supervisor necesitan su rol: si falta, responden 500. Abogado y
-    // jefe no lo necesitan, ni siquiera al intentar una acción del supervisor.
+    // Solo las acciones del supervisor necesitan su rol. Si falta, el paso del supervisor está
+    // deshabilitado y responden 403. Abogado y jefe no lo necesitan, ni siquiera al intentar
+    // una acción del supervisor.
     const rolSupervisor =
       candidatas.some((t) => t.actor === 'supervisor') &&
       !esRolFijo(pc.unidad, actor.usuario_rol)

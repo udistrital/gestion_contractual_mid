@@ -110,13 +110,25 @@ export function leerRolSupervisorPoliza(config: ConfigService): string | null {
   return valor || null;
 }
 
-/** Rol del supervisor; 500 si falta (solo lo piden las acciones del supervisor). */
+export const MENSAJE_SUPERVISOR_DESHABILITADO =
+  'La aprobación del supervisor aún no está habilitada';
+
+/**
+ * Rol del supervisor. Sin `POLIZA_ROL_SUPERVISOR` el paso del supervisor está deshabilitado a
+ * propósito (se habilita en el siguiente sprint, #447): sus acciones responden 403 y el
+ * flujo llega hasta EN_REVISION_SUPERVISOR.
+ */
 export function exigirRolSupervisorPoliza(config: ConfigService): string {
   const rol = leerRolSupervisorPoliza(config);
   if (!rol) {
-    throw errorConfiguracion(
-      [VARIABLE_ROL_SUPERVISOR_POLIZA],
-      'configure el nombre del rol del supervisor que revisa el acta',
+    throw new HttpException(
+      {
+        Success: false,
+        Status: HttpStatus.FORBIDDEN,
+        Message: MENSAJE_SUPERVISOR_DESHABILITADO,
+        Data: null,
+      },
+      HttpStatus.FORBIDDEN,
     );
   }
   return rol;

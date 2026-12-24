@@ -26,11 +26,11 @@ export const MAXIMO_MOTIVO = 250;
 export const MAXIMO_DOCUMENTO_ENLACE = 50;
 export const MAXIMO_USUARIO_ROL = 40;
 
-/** Eventos que no reciben documento. */
-const EVENTOS_SIN_DOCUMENTO: string[] = [
-  EVENTOS_POLIZA.ENVIAR_A_JEFE,
-  EVENTOS_POLIZA.RECHAZAR,
-];
+/**
+ * Eventos que nunca reciben documento. enviar-a-jefe lo recibe solo desde RECHAZADA (el acta
+ * corregida); eso depende del estado y lo valida el servicio.
+ */
+const EVENTOS_SIN_DOCUMENTO: string[] = [EVENTOS_POLIZA.RECHAZAR];
 
 @ValidatorConstraint({ name: 'documentoPermitido' })
 class DocumentoPermitido implements ValidatorConstraintInterface {
@@ -39,7 +39,7 @@ class DocumentoPermitido implements ValidatorConstraintInterface {
   }
 
   defaultMessage(): string {
-    return 'documento no aplica para enviar-a-jefe ni rechazar';
+    return 'documento no aplica para rechazar';
   }
 }
 
@@ -102,8 +102,9 @@ export class RegistrarEstadoPolizaDto {
   @ApiPropertyOptional({
     type: DocumentoActaPolizaDto,
     description:
-      'Acta firmada. Obligatorio en registrar-acta (firma del abogado) y en aprobar del jefe ' +
-      '(firmas del abogado y del jefe); no se envía en enviar-a-jefe, rechazar ni aprobar del supervisor',
+      'Acta firmada. Obligatorio en registrar-acta (firma del abogado), en enviar-a-jefe desde ' +
+      'RECHAZADA (acta corregida y firmada) y en aprobar del jefe (firmas del abogado y del jefe); ' +
+      'no se envía en enviar-a-jefe desde REGISTRADA, rechazar ni aprobar del supervisor',
   })
   @ValidateIf(
     (o) =>

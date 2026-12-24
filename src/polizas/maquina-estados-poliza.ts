@@ -13,6 +13,10 @@ import { EVENTOS, ROLES } from '../contrato-general/maquina-estados';
  * POR_REGISTRAR_ACTA, estados de aprobación por actor y RECHAZADA (antes DEVUELTA), que
  * vuelve al abogado. Solo Rectoría. El regreso del contrato al contratista no se incluye.
  *
+ * Con la observación del líder técnico (comentario 8039468603): RECHAZADA no vuelve a
+ * REGISTRADA; se mantiene hasta que el abogado carga el acta corregida y firmada y la envía
+ * de nuevo a EN_REVISION_JEFE.
+ *
  * Las filas usan códigos y actores, no ids ni nombres de rol fijos: los estados aún no
  * existen en Parámetros y el rol del supervisor no está definido; ambos se leen de la
  * configuración de cada ambiente (ver `configuracion-estados-poliza.ts`).
@@ -90,7 +94,7 @@ const TRANSICIONES_POLIZA_RECTORIA: TransicionPoliza[] = [
     destino: 'POR_REGISTRAR_ACTA',
   },
   {
-    origen: ['POR_REGISTRAR_ACTA', 'RECHAZADA'],
+    origen: ['POR_REGISTRAR_ACTA'],
     evento: EVENTOS_POLIZA.REGISTRAR_ACTA,
     actividad: 'Cargar acta de aprobación firmada por el abogado',
     actor: 'abogado',
@@ -104,6 +108,16 @@ const TRANSICIONES_POLIZA_RECTORIA: TransicionPoliza[] = [
     actor: 'abogado',
     destino: 'EN_REVISION_JEFE',
     acta: 'exigir-activa',
+  },
+  {
+    // La póliza rechazada se mantiene en RECHAZADA hasta este envío, que exige el acta
+    // corregida y firmada: la registra, pasa a EN_REVISION_JEFE y desactiva la anterior.
+    origen: ['RECHAZADA'],
+    evento: EVENTOS_POLIZA.ENVIAR_A_JEFE,
+    actividad: 'Cargar acta corregida y enviar al jefe',
+    actor: 'abogado',
+    destino: 'EN_REVISION_JEFE',
+    acta: 'reemplazar',
   },
   {
     // Desde ACTA_APROBADA_JEFE, el mismo evento completa el paso a EN_REVISION_SUPERVISOR
