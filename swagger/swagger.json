@@ -1541,7 +1541,7 @@
         ]
       },
       "post": {
-        "description": "Eventos (Rectoría): registrar-acta (abogado, desde POR_REGISTRAR_ACTA o RECHAZADA, con documento: el acta firmada); enviar-a-jefe (abogado, desde REGISTRADA, exige un acta activa, sin documento); aprobar del jefe (desde EN_REVISION_JEFE, con documento: el acta con las dos firmas; registra ACTA_APROBADA_JEFE y enseguida EN_REVISION_SUPERVISOR); aprobar del supervisor (desde EN_REVISION_SUPERVISOR, sin documento); rechazar (jefe o supervisor según el estado, con motivo). registrar ocurre solo en POST /polizas. El acta nueva se registra antes del estado y las anteriores se desactivan después: la póliza nunca queda en revisión sin acta. Si falla EN_REVISION_SUPERVISOR, responde 502 y la póliza queda en ACTA_APROBADA_JEFE: repetir aprobar completa solo ese paso. El supervisor debe ser el principal del contrato: el supervisor activo de menor id, cuyo documento coincide con el que autenticacion_mid devuelve para el token.",
+        "description": "Eventos (Rectoría): registrar-acta (abogado, desde POR_REGISTRAR_ACTA, con documento: el acta firmada); enviar-a-jefe (abogado: desde REGISTRADA exige un acta activa y va sin documento; desde RECHAZADA exige documento, el acta corregida y firmada, que reemplaza la anterior: la póliza se mantiene en RECHAZADA hasta este envío); aprobar del jefe (desde EN_REVISION_JEFE, con documento: el acta con las dos firmas; registra ACTA_APROBADA_JEFE y enseguida EN_REVISION_SUPERVISOR); aprobar del supervisor (desde EN_REVISION_SUPERVISOR, sin documento; sin POLIZA_ROL_SUPERVISOR su paso está deshabilitado y responde 403); rechazar (jefe o supervisor según el estado, con motivo). registrar ocurre solo en POST /polizas. El acta nueva se registra antes del estado y las anteriores se desactivan después: la póliza nunca queda en revisión sin acta. Si falla EN_REVISION_SUPERVISOR, responde 502 y la póliza queda en ACTA_APROBADA_JEFE: repetir aprobar completa solo ese paso. El supervisor debe ser el principal del contrato: el supervisor activo de menor id, cuyo documento coincide con el que autenticacion_mid devuelve para el token.",
         "operationId": "EstadosPolizaController_registrar",
         "parameters": [
           {
@@ -1596,7 +1596,7 @@
             "description": "Token ausente, inválido o expirado, en la sesión o en gestion_contractual_crud"
           },
           "403": {
-            "description": "Rol ajeno al usuario, rol no autorizado, unidad no autorizada o el usuario no es el supervisor principal del contrato"
+            "description": "Rol ajeno al usuario, rol no autorizado, unidad no autorizada, el usuario no es el supervisor principal del contrato o el paso del supervisor está deshabilitado (sin POLIZA_ROL_SUPERVISOR)"
           },
           "404": {
             "description": "La póliza no existe o está inactiva"
@@ -2048,7 +2048,7 @@
             "maxLength": 250
           },
           "documento": {
-            "description": "Acta firmada. Obligatorio en registrar-acta (firma del abogado) y en aprobar del jefe (firmas del abogado y del jefe); no se envía en enviar-a-jefe, rechazar ni aprobar del supervisor",
+            "description": "Acta firmada. Obligatorio en registrar-acta (firma del abogado), en enviar-a-jefe desde RECHAZADA (acta corregida y firmada) y en aprobar del jefe (firmas del abogado y del jefe); no se envía en enviar-a-jefe desde REGISTRADA, rechazar ni aprobar del supervisor",
             "allOf": [
               {
                 "$ref": "#/components/schemas/DocumentoActaPolizaDto"

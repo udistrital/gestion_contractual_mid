@@ -94,11 +94,13 @@ export class EstadosPolizaController {
     summary:
       'Registra un evento del acta de aprobación de póliza (#447, Rectoría)',
     description:
-      'Eventos (Rectoría): registrar-acta (abogado, desde POR_REGISTRAR_ACTA o RECHAZADA, con ' +
-      'documento: el acta firmada); enviar-a-jefe (abogado, desde REGISTRADA, exige un acta ' +
-      'activa, sin documento); aprobar del jefe (desde EN_REVISION_JEFE, con documento: el acta ' +
+      'Eventos (Rectoría): registrar-acta (abogado, desde POR_REGISTRAR_ACTA, con documento: el ' +
+      'acta firmada); enviar-a-jefe (abogado: desde REGISTRADA exige un acta activa y va sin ' +
+      'documento; desde RECHAZADA exige documento, el acta corregida y firmada, que reemplaza ' +
+      'la anterior: la póliza se mantiene en RECHAZADA hasta este envío); aprobar del jefe (desde EN_REVISION_JEFE, con documento: el acta ' +
       'con las dos firmas; registra ACTA_APROBADA_JEFE y enseguida EN_REVISION_SUPERVISOR); ' +
-      'aprobar del supervisor (desde EN_REVISION_SUPERVISOR, sin documento); rechazar (jefe o ' +
+      'aprobar del supervisor (desde EN_REVISION_SUPERVISOR, sin documento; sin POLIZA_ROL_SUPERVISOR ' +
+      'su paso está deshabilitado y responde 403); rechazar (jefe o ' +
       'supervisor según el estado, con motivo). registrar ocurre solo en POST /polizas. El acta ' +
       'nueva se registra antes del estado y las anteriores se desactivan después: la póliza ' +
       'nunca queda en revisión sin acta. Si falla EN_REVISION_SUPERVISOR, responde 502 y la ' +
@@ -123,7 +125,7 @@ export class EstadosPolizaController {
   @ApiResponse({
     status: 403,
     description:
-      'Rol ajeno al usuario, rol no autorizado, unidad no autorizada o el usuario no es el supervisor principal del contrato',
+      'Rol ajeno al usuario, rol no autorizado, unidad no autorizada, el usuario no es el supervisor principal del contrato o el paso del supervisor está deshabilitado (sin POLIZA_ROL_SUPERVISOR)',
   })
   @ApiResponse({
     status: 404,
