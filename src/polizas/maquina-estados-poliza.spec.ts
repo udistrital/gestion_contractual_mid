@@ -90,8 +90,8 @@ describe('Máquina de estados de la póliza (#447)', () => {
     it.each([
       [null, 'registrar', ABOGADO, 'POR_REGISTRAR_ACTA'],
       ['POR_REGISTRAR_ACTA', 'registrar-acta', ABOGADO, 'REGISTRADA'],
-      ['RECHAZADA', 'registrar-acta', ABOGADO, 'REGISTRADA'],
       ['REGISTRADA', 'enviar-a-jefe', ABOGADO, 'EN_REVISION_JEFE'],
+      ['RECHAZADA', 'enviar-a-jefe', ABOGADO, 'EN_REVISION_JEFE'],
       ['EN_REVISION_JEFE', 'aprobar', JEFE, 'ACTA_APROBADA_JEFE'],
       ['ACTA_APROBADA_JEFE', 'aprobar', JEFE, 'ACTA_APROBADA_JEFE'],
       [
@@ -120,6 +120,13 @@ describe('Máquina de estados de la póliza (#447)', () => {
       expect(validar('REGISTRADA', 'enviar-a-jefe', ABOGADO)).toMatchObject({
         transicion: { acta: 'exigir-activa' },
       });
+      // Desde RECHAZADA el envío lleva el acta corregida, que reemplaza la anterior.
+      expect(validar('RECHAZADA', 'enviar-a-jefe', ABOGADO)).toMatchObject({
+        transicion: {
+          acta: 'reemplazar',
+          actividad: 'Cargar acta corregida y enviar al jefe',
+        },
+      });
       expect(
         validar('EN_REVISION_SUPERVISOR', 'aprobar', SUPERVISOR),
       ).toMatchObject({
@@ -147,7 +154,7 @@ describe('Máquina de estados de la póliza (#447)', () => {
       ['REGISTRADA', 'registrar-acta', ABOGADO], // ya tiene acta: se edita o se envía
       ['EN_REVISION_JEFE', 'enviar-a-jefe', ABOGADO], // repetido
       ['POR_REGISTRAR_ACTA', 'enviar-a-jefe', ABOGADO], // sin acta
-      ['RECHAZADA', 'enviar-a-jefe', ABOGADO], // debe cargar el acta corregida
+      ['RECHAZADA', 'registrar-acta', ABOGADO], // RECHAZADA no vuelve a REGISTRADA
       ['REGISTRADA', 'aprobar', JEFE], // aún no se envía
       ['EN_REVISION_SUPERVISOR', 'aprobar', JEFE], // el jefe repite aprobar
       ['EN_REVISION_SUPERVISOR', 'rechazar', JEFE], // ya no es su turno
@@ -225,7 +232,7 @@ describe('Máquina de estados de la póliza (#447)', () => {
         ] as any),
       ).toEqual([]);
       expect(eventos('RECHAZADA', [ABOGADO])).toEqual([
-        'registrar-acta:abogado',
+        'enviar-a-jefe:abogado',
       ]);
       expect(
         eventos('ACTA_APROBADA_SUPERVISOR', [ABOGADO, JEFE, SUPERVISOR]),

@@ -230,6 +230,17 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
       expect(rechazada.status).toBe(200);
       expect(amparo(A_LIBRE).valor).toBe(2000);
       expect(amparo(A_RECHAZADA).valor).toBe(3000);
+      // Editar los amparos no cambia el estado: la póliza sigue en RECHAZADA.
+      expect(crud.escrituras()).toEqual([
+        `PUT amparos-polizas/${A_LIBRE}`,
+        `PUT amparos-polizas/${A_RECHAZADA}`,
+      ]);
+      expect(
+        crud.estadosPoliza
+          .filter((e) => (e.poliza_id?.id ?? e.poliza_id) === P_RECHAZADA)
+          .filter((e) => e.activo)
+          .map((e) => e.estado_parametro_id),
+      ).toEqual([E.RECHAZADA]);
     });
 
     it('200 al mover un amparo entre pólizas editables y al desvincularlo de una editable', async () => {

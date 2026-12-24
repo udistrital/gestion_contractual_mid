@@ -166,6 +166,13 @@ describe('EstadosPolizaService (#447)', () => {
     );
   const enviar = (polizaId: number) =>
     evento(polizaId, { evento: 'enviar-a-jefe', ...abogado }, 'abogado');
+  /** Envío al jefe desde RECHAZADA, con el acta corregida y firmada. */
+  const reenviar = (polizaId: number, n: number) =>
+    evento(
+      polizaId,
+      { evento: 'enviar-a-jefe', ...abogado, documento: acta(n) },
+      'abogado',
+    );
   const aprobarJefe = (polizaId: number, n = 2, conDocumento = true) =>
     evento(
       polizaId,
@@ -305,20 +312,159 @@ describe('EstadosPolizaService (#447)', () => {
         motivo: 'Falta un amparo',
         usuario_id: 8,
       });
-      expect(await acciones(id, 'abogado')).toEqual(['registrar-acta']);
-      await rechazo(enviar(id), 409);
+      // Se mantiene en RECHAZADA: la única acción es enviar al jefe con el acta corregida.
+      const { Data } = await consultar(id);
+      expect(Data.acciones).toEqual([
+        expect.objectContaining({
+          evento: 'enviar-a-jefe',
+          actividad: 'Cargar acta corregida y enviar al jefe',
+          destino: 'EN_REVISION_JEFE',
+          requiere_documento: true,
+          requiere_motivo: false,
+        }),
+      ]);
+      expect(Data.acta.documento_id).toBe(170501);
+      const sinActa = await rechazo(enviar(id), 400);
+      expect(sinActa.Message).toContain('documento es obligatorio');
+      await rechazo(registrarActa(id, 3), 409);
+      expect(actasActivas(id)).toEqual([170501]);
 
-      await registrarActa(id, 3);
+      const reenviada = await reenviar(id, 3);
+      expect(reenviada.Data).toMatchObject({
+        estado: { codigo: 'EN_REVISION_JEFE', usuario_id: 7 },
+        acta: { documento_id: 170503 },
+        actas_desactivadas: [expect.any(Number)],
+        actas_sin_desactivar: [],
+      });
       expect(actasActivas(id)).toEqual([170503]);
-      await enviar(id);
       expect(await codigos(id)).toEqual([
         'POR_REGISTRAR_ACTA',
         'REGISTRADA',
         'EN_REVISION_JEFE',
         'RECHAZADA',
-        'REGISTRADA',
         'EN_REVISION_JEFE',
       ]);
+    });
+
+    it('desde REGISTRADA el envío sigue sin documento y GET no lo pide', async () => {
+      const id = (await crear()).Data.id;
+      await registrarActa(id, 1);
+      const { Data } = await consultar(id);
+      expect(Data.acciones).toEqual([
+        expect.objectContaining({
+          evento: 'enviar-a-jefe',
+          requiere_documento: false,
+        }),
+      ]);
+      const r = await rechazo(reenviar(id, 2), 400);
+      expect(r.Message).toContain('documento no aplica');
+      expect(actasActivas(id)).toEqual([170501]);
+      await enviar(id);
+      expect(actasActivas(id)).toEqual([170501]);
+    });
+
+    it('varios rechazos seguidos: cada reenvío deja activa solo el acta corregida', async () => {
+      const id = (await crear()).Data.id;
+      await registrarActa(id, 1);
+      await enviar(id);
+      for (const n of [2, 3, 4]) {
+        await rechazar(id);
+        await rechazo(rechazar(id), 409);
+        await reenviar(id, n);
+        expect(actasActivas(id)).toEqual([170500 + n]);
+      }
+      await aprobarJefe(id, 5);
+      expect(actasActivas(id)).toEqual([170505]);
+      expect(await codigos(id)).toEqual([
+        'POR_REGISTRAR_ACTA',
+        'REGISTRADA',
+        'EN_REVISION_JEFE',
+        'RECHAZADA',
+        'EN_REVISION_JEFE',
+        'RECHAZADA',
+        'EN_REVISION_JEFE',
+        'RECHAZADA',
+        'EN_REVISION_JEFE',
+        'ACTA_APROBADA_JEFE',
+        'EN_REVISION_SUPERVISOR',
+      ]);
+    });
+
+    it('solo el abogado reenvía: el jefe recibe 403', async () => {
+      const id = (await crear()).Data.id;
+      await registrarActa(id, 1);
+      await enviar(id);
+      await rechazar(id);
+      await rechazo(
+        evento(
+          id,
+          { evento: 'enviar-a-jefe', ...jefe, documento: acta(2) },
+          'jefe',
+        ),
+        403,
+      );
+      expect(await acciones(id, 'jefe')).toEqual([]);
+      expect((await consultar(id)).Data.estado.codigo).toBe('RECHAZADA');
+    });
+
+    describe('fallas al reenviar', () => {
+      let id: number;
+      beforeEach(async () => {
+        id = (await crear()).Data.id;
+        await registrarActa(id, 1);
+        await enviar(id);
+        await rechazar(id);
+      });
+
+      it('si falla registrar el acta corregida, nada cambia', async () => {
+        crud.fallar({
+          metodo: 'post',
+          recurso: 'documentos-contratos',
+          veces: 1,
+        });
+        await rechazo(reenviar(id, 2), 502);
+        expect((await consultar(id)).Data.estado.codigo).toBe('RECHAZADA');
+        expect(actasActivas(id)).toEqual([170501]);
+      });
+
+      it('si falla el cambio de estado, desactiva el acta nueva y sigue en RECHAZADA con la anterior', async () => {
+        crud.fallar({ metodo: 'post', recurso: 'estados-poliza', veces: 1 });
+        const r = await rechazo(reenviar(id, 2), 502);
+        expect(r.Data).toMatchObject({ acta_desactivada: true });
+        expect((await consultar(id)).Data.estado.codigo).toBe('RECHAZADA');
+        expect(actasActivas(id)).toEqual([170501]);
+        // El reintento registra otra vez el acta y completa el envío.
+        await reenviar(id, 2);
+        expect(actasActivas(id)).toEqual([170502]);
+      });
+
+      it('si tampoco se puede desactivar el acta nueva, lo informa', async () => {
+        crud
+          .fallar({ metodo: 'post', recurso: 'estados-poliza', veces: 1 })
+          .fallar({
+            metodo: 'delete',
+            recurso: 'documentos-contratos',
+            veces: 1,
+          });
+        const r = await rechazo(reenviar(id, 2), 502);
+        expect(r.Message).toContain('quedó activa');
+        expect(r.Data).toMatchObject({ acta_desactivada: false });
+        expect((await consultar(id)).Data.estado.codigo).toBe('RECHAZADA');
+      });
+
+      it('si falla desactivar la anterior, queda en EN_REVISION_JEFE e informa', async () => {
+        crud.fallar({
+          metodo: 'delete',
+          recurso: 'documentos-contratos',
+          veces: 1,
+        });
+        const r = await reenviar(id, 2);
+        expect(r.Data.estado.codigo).toBe('EN_REVISION_JEFE');
+        expect(r.Data.actas_sin_desactivar).toHaveLength(1);
+        // La próxima carga (aprobar del jefe) desactiva las dos anteriores.
+        await aprobarJefe(id, 3);
+        expect(actasActivas(id)).toEqual([170503]);
+      });
     });
 
     it('tras un rechazo del supervisor (registrado aparte), el abogado también puede reenviar', async () => {
@@ -326,8 +472,7 @@ describe('EstadosPolizaService (#447)', () => {
         .conPoliza(800, CONTRATO)
         .conEstadoPoliza(800, E.EN_REVISION_SUPERVISOR)
         .conEstadoPoliza(800, E.RECHAZADA);
-      await registrarActa(800, 4);
-      await enviar(800);
+      await reenviar(800, 4);
       expect((await consultar(800)).Data.estado.codigo).toBe(
         'EN_REVISION_JEFE',
       );
@@ -346,8 +491,7 @@ describe('EstadosPolizaService (#447)', () => {
         motivo: 'Falta un amparo',
         usuario_rol: ROL_SUPERVISOR_PRUEBA,
       });
-      await registrarActa(id, 5);
-      await enviar(id);
+      await reenviar(id, 5);
       await aprobarJefe(id, 6);
       await aprobarSupervisor(id);
       expect(await codigos(id)).toEqual([
@@ -357,7 +501,6 @@ describe('EstadosPolizaService (#447)', () => {
         'ACTA_APROBADA_JEFE',
         'EN_REVISION_SUPERVISOR',
         'RECHAZADA',
-        'REGISTRADA',
         'EN_REVISION_JEFE',
         'ACTA_APROBADA_JEFE',
         'EN_REVISION_SUPERVISOR',
@@ -464,14 +607,34 @@ describe('EstadosPolizaService (#447)', () => {
       );
     });
 
-    it('sin POLIZA_ROL_SUPERVISOR solo sus acciones responden 500', async () => {
+    it('sin POLIZA_ROL_SUPERVISOR su paso está deshabilitado: 403, sin acciones, y el resto llega a EN_REVISION_SUPERVISOR', async () => {
       env.POLIZA_ROL_SUPERVISOR = undefined;
       const id = await hastaSupervisor();
-      const r = await rechazo(aprobarSupervisor(id), 500);
-      expect(r.Message).toContain('POLIZA_ROL_SUPERVISOR');
+      expect((await consultar(id)).Data.estado.codigo).toBe(
+        'EN_REVISION_SUPERVISOR',
+      );
+      const r = await rechazo(aprobarSupervisor(id), 403);
+      expect(r).toEqual({
+        Success: false,
+        Status: 403,
+        Message: 'La aprobación del supervisor aún no está habilitada',
+        Data: null,
+      });
+      await rechazo(rechazar(id, supervisor, 'supervisor'), 403);
       // El jefe que repite aprobar no necesita esa variable: 409.
       await rechazo(aprobarJefe(id, 9), 409);
-      expect((await consultar(id)).Status).toBe(200);
+      for (const token of ['supervisor', 'abogado', 'jefe']) {
+        const { Data } = await consultar(id, token);
+        expect(Data.acciones).toEqual([]);
+        expect(Data).not.toHaveProperty('aviso');
+      }
+      expect(await codigos(id)).toEqual([
+        'POR_REGISTRAR_ACTA',
+        'REGISTRADA',
+        'EN_REVISION_JEFE',
+        'ACTA_APROBADA_JEFE',
+        'EN_REVISION_SUPERVISOR',
+      ]);
     });
 
     it('400 si el supervisor envía documento; 409 si repite', async () => {
@@ -877,7 +1040,7 @@ describe('EstadosPolizaService (#447)', () => {
       await expect(rechazar(id)).resolves.toMatchObject({ Status: 201 });
     });
 
-    it('registrar-acta: si falla el estado desactiva el acta nueva; si falla desactivar la anterior, informa', async () => {
+    it('registrar-acta y reenvío: si falla el estado desactiva el acta nueva; si falla desactivar la anterior, informa', async () => {
       crud.fallar({
         metodo: 'post',
         recurso: 'estados-poliza',
@@ -896,9 +1059,9 @@ describe('EstadosPolizaService (#447)', () => {
         recurso: 'documentos-contratos',
         veces: 1,
       });
-      const corregida = await registrarActa(id, 2);
+      const corregida = await reenviar(id, 2);
       expect(corregida.Data.actas_sin_desactivar).toHaveLength(1);
-      expect(corregida.Data.estado.codigo).toBe('REGISTRADA');
+      expect(corregida.Data.estado.codigo).toBe('EN_REVISION_JEFE');
     });
 
     it('enviar y rechazar: 502 sin cambiar de estado si falla el CRUD', async () => {
@@ -934,9 +1097,10 @@ describe('EstadosPolizaService (#447)', () => {
       await expect(
         actualizar(id, { numero_poliza: 'P-4' }),
       ).resolves.toMatchObject({ Data: { acta_desactualizada: false } });
+      // Editar en RECHAZADA no cambia el estado ni desactiva el acta.
       expect((await consultar(id)).Data.estado.codigo).toBe('RECHAZADA');
-      await registrarActa(id, 2);
-      await enviar(id);
+      expect(actasActivas(id)).toEqual([170501]);
+      await reenviar(id, 2);
       await aprobarJefe(id, 3);
       const r = await rechazo(actualizar(id), 409);
       expect(r.Message).toContain('EN_REVISION_SUPERVISOR');

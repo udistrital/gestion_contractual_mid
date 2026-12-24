@@ -109,11 +109,28 @@ describe('Configuración del flujo de pólizas (#447)', () => {
     expect(mensaje).toContain('POLIZA_TIPO_DOCUMENTO_ACTA_ID');
   });
 
-  it('el rol del supervisor es opcional al leerlo y obligatorio al exigirlo', () => {
+  it('sin el rol del supervisor su paso está deshabilitado: 403, no 500', () => {
     expect(
       leerRolSupervisorPoliza(config({ POLIZA_ROL_SUPERVISOR: '  ' })),
     ).toBeNull();
-    const mensaje = error500(() => exigirRolSupervisorPoliza(config({})));
-    expect(mensaje).toContain('POLIZA_ROL_SUPERVISOR');
+    let error: unknown;
+    try {
+      exigirRolSupervisorPoliza(config({}));
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(403);
+    expect((error as HttpException).getResponse()).toEqual({
+      Success: false,
+      Status: 403,
+      Message: 'La aprobación del supervisor aún no está habilitada',
+      Data: null,
+    });
+    expect(
+      exigirRolSupervisorPoliza(
+        config({ POLIZA_ROL_SUPERVISOR: 'SUPERVISOR' }),
+      ),
+    ).toBe('SUPERVISOR');
   });
 });

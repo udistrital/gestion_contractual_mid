@@ -288,7 +288,7 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
           'supervisores',
         ]),
       );
-      expect(estadosDe(id).at(-1)).toBe(E.ACTA_APROBADA_SUPERVISOR);
+      expect(estadosDe(id).slice(-1)[0]).toBe(E.ACTA_APROBADA_SUPERVISOR);
     });
 
     it('amparos: la lectura del guard y la escritura llevan el token', async () => {
@@ -440,7 +440,7 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
       const { respuesta } = await llamar(editar(id));
       expect(respuesta.status).toBe(401);
       expect(respuesta.body).toEqual(MID_401);
-      expect(estadosDe(id).at(-1)).toBe(E.REGISTRADA);
+      expect(estadosDe(id).slice(-1)[0]).toBe(E.REGISTRADA);
       expect(actasActivasDe(id)).toHaveLength(1);
       expect(crud.polizas.get(id).numero_poliza).toBe('P-1');
     });
@@ -453,7 +453,7 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
       );
       expect(respuesta.status).toBe(401);
       expect(respuesta.body).toEqual(MID_401);
-      expect(estadosDe(id).at(-1)).toBe(E.EN_REVISION_SUPERVISOR);
+      expect(estadosDe(id).slice(-1)[0]).toBe(E.EN_REVISION_SUPERVISOR);
       esperarSinToken(respuesta);
     });
 

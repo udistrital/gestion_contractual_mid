@@ -182,6 +182,13 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     );
   const enviar = (polizaId: number) =>
     evento(polizaId, { evento: 'enviar-a-jefe', ...abogado }, 'abogado');
+  /** Envío al jefe desde RECHAZADA, con el acta corregida y firmada. */
+  const reenviar = (polizaId: number, n: number) =>
+    evento(
+      polizaId,
+      { evento: 'enviar-a-jefe', ...abogado, documento: acta(n) },
+      'abogado',
+    );
   const aprobarJefe = (polizaId: number, n = 2, conDocumento = true) =>
     evento(
       polizaId,
@@ -249,8 +256,22 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     await actualizar(id).expect(409);
 
     await rechazar(id).expect(201);
-    await registrarActa(id, 2).expect(201);
-    await enviar(id).expect(201);
+    // Se mantiene en RECHAZADA hasta que se envía de nuevo con el acta corregida.
+    expect((await consultar(id).expect(200)).body.Data.acciones).toEqual([
+      {
+        evento: 'enviar-a-jefe',
+        actividad: 'Cargar acta corregida y enviar al jefe',
+        actor: 'abogado',
+        rol: ABOGADO,
+        destino: 'EN_REVISION_JEFE',
+        requiere_motivo: false,
+        requiere_documento: true,
+      },
+    ]);
+    await registrarActa(id, 2).expect(409);
+    const sinActa = await enviar(id).expect(400);
+    expect(sinActa.body.Message).toContain('documento es obligatorio');
+    await reenviar(id, 2).expect(201);
 
     const aprobada = await aprobarJefe(id, 3).expect(201);
     expect(aprobada.body.Data.estados.map((e) => e.codigo)).toEqual([
@@ -272,7 +293,6 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       ['REGISTRADA', ABOGADO, null],
       ['EN_REVISION_JEFE', ABOGADO, null],
       ['RECHAZADA', JEFE, 'Corregir el valor asegurado'],
-      ['REGISTRADA', ABOGADO, null],
       ['EN_REVISION_JEFE', ABOGADO, null],
       ['ACTA_APROBADA_JEFE', JEFE, null],
       ['EN_REVISION_SUPERVISOR', JEFE, null],
@@ -328,10 +348,8 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       codigo: 'RECHAZADA',
       motivo: 'Falta la firma del jefe',
     });
-    await registrarActa(id, 4).expect(201);
-
     crud.supervisores.forEach((s) => (s.activo = false));
-    await enviar(id).expect(201);
+    await reenviar(id, 4).expect(201);
     await aprobarJefe(id, 5).expect(201);
     const sinSupervisor = await evento(
       id,
@@ -358,8 +376,19 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       id,
       { evento: 'aprobar', ...supervisor },
       'supervisor',
-    ).expect(500);
-    expect(sinRol.body.Message).toContain('POLIZA_ROL_SUPERVISOR');
+    ).expect(403);
+    expect(sinRol.body).toEqual({
+      Success: false,
+      Status: 403,
+      Message: 'La aprobación del supervisor aún no está habilitada',
+      Data: null,
+    });
+    const deshabilitado = await consultar(id, 'supervisor').expect(200);
+    expect(deshabilitado.body.Data).toMatchObject({
+      estado: { codigo: 'EN_REVISION_SUPERVISOR' },
+      acciones: [],
+    });
+    expect(deshabilitado.body.Data).not.toHaveProperty('aviso');
     await aprobarJefe(id).expect(409);
     // Los reintentos del cliente del CRUD ante la falla simulada toman varios segundos.
   }, 30000);
@@ -494,11 +523,6 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
         'documento es obligatorio',
       ],
       [
-        'enviar-a-jefe con documento',
-        { evento: 'enviar-a-jefe', ...abogado, documento: acta(1) },
-        'documento no aplica',
-      ],
-      [
         'rechazar con documento',
         { evento: 'rechazar', ...jefe, motivo: 'x', documento: acta(1) },
         'documento no aplica',
@@ -537,6 +561,18 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       expect(JSON.stringify(res.body.message ?? res.body.Message)).toContain(
         texto,
       );
+    });
+
+    it('enviar-a-jefe desde REGISTRADA con documento', async () => {
+      const id = await nuevaPoliza();
+      await registrarActa(id).expect(201);
+      const res = await evento(
+        id,
+        { evento: 'enviar-a-jefe', ...abogado, documento: acta(2) },
+        'abogado',
+      ).expect(400);
+      expect(res.body.Message).toContain('documento no aplica');
+      expect(await estadoActual(id)).toBe('REGISTRADA');
     });
 
     it('aprobar del jefe sin documento', async () => {
