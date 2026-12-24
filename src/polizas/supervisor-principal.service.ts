@@ -9,32 +9,18 @@ import {
 import { Wso2OauthService } from '../services/wso2-oauth.service';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 
-/** Documento como texto, sin espacios; vacío si no hay valor. */
 export function normalizarDocumento(valor: unknown): string {
   if (valor === null || valor === undefined) return '';
   return String(valor).replace(/\s+/g, '');
 }
 
-/** Resultado de comparar al usuario del token con el supervisor principal del contrato. */
 export interface VerificacionSupervisor {
   esPrincipal: boolean;
-  /** Id en supervisor_contrato del principal, si el usuario lo es. */
   supervisorId?: number;
-  /** Si no lo es: status y mensaje de la respuesta (403, 422, 401 o 502). */
   status?: number;
   mensaje?: string;
 }
 
-/**
- * Supervisor principal del contrato (#447): el supervisor activo con menor id, porque el
- * instructivo de usuario indica que el primero que se agrega es el principal y quien
- * aprueba. Se compara su documento con el que autenticacion_mid devuelve para el token;
- * nunca con un dato del cuerpo.
- *
- * Códigos: 403 si el usuario no es el principal (o el token no trae documento), 422 si el
- * contrato no tiene supervisor activo o el principal no tiene documento, 401 si el token
- * no es válido y 502 si falla gestion_contractual_crud, WSO2 o autenticacion_mid.
- */
 @Injectable()
 export class SupervisorPrincipalService {
   private readonly logger = new Logger(SupervisorPrincipalService.name);
@@ -45,7 +31,6 @@ export class SupervisorPrincipalService {
     private readonly autenticacionMid: AutenticacionMidService,
   ) {}
 
-  /** Lanza la excepción que corresponda si el usuario no es el supervisor principal. */
   async exigirPrincipal(
     contratoId: number,
     authorization: string | undefined,
@@ -102,7 +87,6 @@ export class SupervisorPrincipalService {
         }),
       );
     } catch (error) {
-      // 401 del CRUD (#439): sale como 401, no como 502.
       if (
         error instanceof ErrorServicio &&
         error.respondio &&
@@ -146,7 +130,6 @@ export class SupervisorPrincipalService {
     return { id: Number(principal.id), documento };
   }
 
-  /** Documento que autenticacion_mid devuelve para el usuario del token. */
   private async documentoDelToken(
     authorization: string | undefined,
   ): Promise<string> {

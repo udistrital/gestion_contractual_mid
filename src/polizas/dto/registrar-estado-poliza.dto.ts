@@ -26,10 +26,7 @@ export const MAXIMO_MOTIVO = 250;
 export const MAXIMO_DOCUMENTO_ENLACE = 50;
 export const MAXIMO_USUARIO_ROL = 40;
 
-/**
- * Eventos que nunca reciben documento. enviar-a-jefe lo recibe solo desde RECHAZADA (el acta
- * corregida); eso depende del estado y lo valida el servicio.
- */
+// enviar-a-jefe recibe documento según el estado; lo valida el servicio.
 const EVENTOS_SIN_DOCUMENTO: string[] = [EVENTOS_POLIZA.RECHAZAR];
 
 @ValidatorConstraint({ name: 'documentoPermitido' })
@@ -43,7 +40,6 @@ class DocumentoPermitido implements ValidatorConstraintInterface {
   }
 }
 
-/** Acta firmada, ya cargada en el gestor documental. */
 export class DocumentoActaPolizaDto {
   @ApiProperty({
     example: 170500,

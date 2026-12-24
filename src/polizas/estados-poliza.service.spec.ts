@@ -23,7 +23,6 @@ const ABOGADO = 'ABOGADO_CONTRATACION_RECTOR';
 const JEFE = 'JEFE_CONTRATACION_RECTOR';
 const ABOGADO_IDEXUD = 'ABOGADO_CONTRATACION_IDEXUD';
 
-// Token → roles que devuelve la autenticación simulada.
 const ROLES_POR_TOKEN: Record<string, string[]> = {
   abogado: [ABOGADO],
   jefe: [JEFE],
@@ -35,7 +34,6 @@ const ROLES_POR_TOKEN: Record<string, string[]> = {
   consulta: ['CONSULTA'],
 };
 
-// Documentos ficticios que autenticacion_mid devuelve por token (texto, como el servicio).
 const DOCUMENTO_POR_TOKEN: Record<string, string> = {
   supervisor: ' 1000000001 ',
   'supervisor-2': '1000000002',
@@ -67,7 +65,6 @@ describe('EstadosPolizaService (#447)', () => {
       .conContrato(CONTRATO, RECTORIA, MINUTA_APROBADA)
       .conContrato(CONTRATO_IDEXUD, IDEXUD, BORRADOR)
       .conContrato(CONTRATO_BORRADOR, RECTORIA, BORRADOR)
-      // Dos supervisores: el de menor id es el principal.
       .conSupervisor(CONTRATO, DOC_PRINCIPAL)
       .conSupervisor(CONTRATO, DOC_SEGUNDO);
     env = { ...ENTORNO_POLIZAS_PRUEBA };
@@ -96,7 +93,6 @@ describe('EstadosPolizaService (#447)', () => {
     const wso2 = {
       obtenerUserInfo: jest.fn(async (authorization: string) => {
         const token = authorization.replace(/^Bearer /, '');
-        // Con autenticacion_mid caído, WSO2 trae los roles (el documento solo lo da el MID).
         const data = authMidFalla
           ? { email: token, role: ROLES_POR_TOKEN[token] }
           : { email: token };
@@ -166,7 +162,6 @@ describe('EstadosPolizaService (#447)', () => {
     );
   const enviar = (polizaId: number) =>
     evento(polizaId, { evento: 'enviar-a-jefe', ...abogado }, 'abogado');
-  /** Envío al jefe desde RECHAZADA, con el acta corregida y firmada. */
   const reenviar = (polizaId: number, n: number) =>
     evento(
       polizaId,
@@ -206,7 +201,6 @@ describe('EstadosPolizaService (#447)', () => {
   const acciones = async (polizaId: number, token: string) =>
     (await consultar(polizaId, token)).Data.acciones.map((a) => a.evento);
 
-  /** Póliza en EN_REVISION_SUPERVISOR por el flujo completo hasta el jefe. */
   async function hastaSupervisor(): Promise<number> {
     const id = (await crear()).Data.id;
     await registrarActa(id, 1);
@@ -312,7 +306,6 @@ describe('EstadosPolizaService (#447)', () => {
         motivo: 'Falta un amparo',
         usuario_id: 8,
       });
-      // Se mantiene en RECHAZADA: la única acción es enviar al jefe con el acta corregida.
       const { Data } = await consultar(id);
       expect(Data.acciones).toEqual([
         expect.objectContaining({
@@ -433,7 +426,6 @@ describe('EstadosPolizaService (#447)', () => {
         expect(r.Data).toMatchObject({ acta_desactivada: true });
         expect((await consultar(id)).Data.estado.codigo).toBe('RECHAZADA');
         expect(actasActivas(id)).toEqual([170501]);
-        // El reintento registra otra vez el acta y completa el envío.
         await reenviar(id, 2);
         expect(actasActivas(id)).toEqual([170502]);
       });
@@ -461,7 +453,6 @@ describe('EstadosPolizaService (#447)', () => {
         const r = await reenviar(id, 2);
         expect(r.Data.estado.codigo).toBe('EN_REVISION_JEFE');
         expect(r.Data.actas_sin_desactivar).toHaveLength(1);
-        // La próxima carga (aprobar del jefe) desactiva las dos anteriores.
         await aprobarJefe(id, 3);
         expect(actasActivas(id)).toEqual([170503]);
       });
@@ -522,7 +513,6 @@ describe('EstadosPolizaService (#447)', () => {
 
     it('se compara con el documento del token, no con el cuerpo', async () => {
       const id = await hastaSupervisor();
-      // Mismo usuario_id del cuerpo que el principal, pero el token es de otro supervisor.
       await rechazo(
         evento(id, { evento: 'aprobar', ...supervisor }, 'supervisor-2'),
         403,
@@ -621,7 +611,6 @@ describe('EstadosPolizaService (#447)', () => {
         Data: null,
       });
       await rechazo(rechazar(id, supervisor, 'supervisor'), 403);
-      // El jefe que repite aprobar no necesita esa variable: 409.
       await rechazo(aprobarJefe(id, 9), 409);
       for (const token of ['supervisor', 'abogado', 'jefe']) {
         const { Data } = await consultar(id, token);
@@ -960,14 +949,14 @@ describe('EstadosPolizaService (#447)', () => {
     });
 
     it('409 al repetir o adelantar acciones', async () => {
-      await rechazo(enviar(id), 409); // sin acta
+      await rechazo(enviar(id), 409);
       await registrarActa(id, 1);
-      await rechazo(registrarActa(id, 2), 409); // ya tiene acta
+      await rechazo(registrarActa(id, 2), 409);
       await enviar(id);
-      await rechazo(enviar(id), 409); // repetido
-      await rechazo(registrarActa(id, 2), 409); // en revisión
+      await rechazo(enviar(id), 409);
+      await rechazo(registrarActa(id, 2), 409);
       await rechazar(id);
-      await rechazo(rechazar(id), 409); // repetido
+      await rechazo(rechazar(id), 409);
     });
 
     it('409 si al enviar no hay un acta activa', async () => {
@@ -1097,7 +1086,6 @@ describe('EstadosPolizaService (#447)', () => {
       await expect(
         actualizar(id, { numero_poliza: 'P-4' }),
       ).resolves.toMatchObject({ Data: { acta_desactualizada: false } });
-      // Editar en RECHAZADA no cambia el estado ni desactiva el acta.
       expect((await consultar(id)).Data.estado.codigo).toBe('RECHAZADA');
       expect(actasActivas(id)).toEqual([170501]);
       await reenviar(id, 2);

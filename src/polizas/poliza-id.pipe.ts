@@ -4,8 +4,7 @@ import { CONTRATO_ID_MAXIMO } from '../utils/contrato-id.pipe';
 export const MENSAJE_POLIZA_ID_INVALIDO =
   'El id de la póliza (poliza_id) es obligatorio y debe ser un entero positivo';
 
-// Lee el parámetro de consulta obligatorio `poliza_id` con las mismas reglas que
-// `ContratoIdPipe`: la llave de poliza también es SERIAL (int4).
+// Mismas reglas que ContratoIdPipe: la llave también es SERIAL (int4).
 export class PolizaIdPipe implements PipeTransform<unknown, number> {
   transform(valor: unknown): number {
     if (

@@ -120,7 +120,6 @@ describe('Máquina de estados de la póliza (#447)', () => {
       expect(validar('REGISTRADA', 'enviar-a-jefe', ABOGADO)).toMatchObject({
         transicion: { acta: 'exigir-activa' },
       });
-      // Desde RECHAZADA el envío lleva el acta corregida, que reemplaza la anterior.
       expect(validar('RECHAZADA', 'enviar-a-jefe', ABOGADO)).toMatchObject({
         transicion: {
           acta: 'reemplazar',
@@ -151,17 +150,17 @@ describe('Máquina de estados de la póliza (#447)', () => {
     });
 
     it.each([
-      ['REGISTRADA', 'registrar-acta', ABOGADO], // ya tiene acta: se edita o se envía
-      ['EN_REVISION_JEFE', 'enviar-a-jefe', ABOGADO], // repetido
-      ['POR_REGISTRAR_ACTA', 'enviar-a-jefe', ABOGADO], // sin acta
-      ['RECHAZADA', 'registrar-acta', ABOGADO], // RECHAZADA no vuelve a REGISTRADA
-      ['REGISTRADA', 'aprobar', JEFE], // aún no se envía
-      ['EN_REVISION_SUPERVISOR', 'aprobar', JEFE], // el jefe repite aprobar
-      ['EN_REVISION_SUPERVISOR', 'rechazar', JEFE], // ya no es su turno
-      ['RECHAZADA', 'rechazar', SUPERVISOR], // repetido
-      ['EN_REVISION_JEFE', 'rechazar', SUPERVISOR], // aún no es su turno
-      ['ACTA_APROBADA_SUPERVISOR', 'aprobar', SUPERVISOR], // final
-      [null, 'registrar-acta', ABOGADO], // póliza sin estado tratada aparte por el servicio
+      ['REGISTRADA', 'registrar-acta', ABOGADO],
+      ['EN_REVISION_JEFE', 'enviar-a-jefe', ABOGADO],
+      ['POR_REGISTRAR_ACTA', 'enviar-a-jefe', ABOGADO],
+      ['RECHAZADA', 'registrar-acta', ABOGADO],
+      ['REGISTRADA', 'aprobar', JEFE],
+      ['EN_REVISION_SUPERVISOR', 'aprobar', JEFE],
+      ['EN_REVISION_SUPERVISOR', 'rechazar', JEFE],
+      ['RECHAZADA', 'rechazar', SUPERVISOR],
+      ['EN_REVISION_JEFE', 'rechazar', SUPERVISOR],
+      ['ACTA_APROBADA_SUPERVISOR', 'aprobar', SUPERVISOR],
+      [null, 'registrar-acta', ABOGADO],
     ] as const)('%s --%s (%s)--> estado', (actual, evento, rol) => {
       expect(validar(actual, evento, rol)).toEqual({
         permitido: false,

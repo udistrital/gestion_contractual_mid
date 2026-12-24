@@ -27,7 +27,6 @@ import { BloqueoAmparosPolizaGuard } from './bloqueo-amparos-poliza.guard';
 
 const RUTA_CRUD = RECURSOS_CRUD.amparoPoliza;
 
-// #447: POST, PUT y DELETE no escriben amparos de una póliza de Rectoría con el acta en curso.
 const RESPUESTA_POLIZA_BLOQUEADA = {
   status: 409,
   description:

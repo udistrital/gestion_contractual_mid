@@ -1,17 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { EstadosPolizaService, idDePoliza } from './estados-poliza.service';
 
-/**
- * Amparos de una póliza con el acta en curso (#447). Antes de crear, modificar o desactivar
- * amparos por el MID, valida que ninguna póliza afectada sea de Rectoría fuera de
- * POR_REGISTRAR_ACTA o RECHAZADA (409; 502 si no se puede consultar):
- * - POST (lote): las pólizas de todos los amparos, antes de crear ninguno.
- * - PUT /:id: la póliza donde está hoy el amparo guardado y la que llega en el cuerpo, para
- *   que no se mueva un amparo hacia o desde una póliza bloqueada.
- * - DELETE /:id: la póliza del amparo guardado.
- * Los amparos sin póliza, las pólizas sin flujo e IDEXUD siguen como antes. Los GET no se
- * validan. Quien escriba directo en gestion_contractual_crud no pasa por esta regla.
- */
 @Injectable()
 export class BloqueoAmparosPolizaGuard implements CanActivate {
   constructor(private readonly estadosPoliza: EstadosPolizaService) {}

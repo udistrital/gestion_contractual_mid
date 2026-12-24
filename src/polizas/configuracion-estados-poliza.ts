@@ -5,11 +5,6 @@ import {
   CodigoEstadoPoliza,
 } from './maquina-estados-poliza';
 
-/**
- * Los estados de la póliza y el tipo de documento del acta aún no existen en Parámetros
- * (#447): sus ids se leen de variables de entorno de cada ambiente y no se fijan en el
- * código. Si falta una, las operaciones del flujo responden 500 con el nombre de la variable.
- */
 export const VARIABLES_ESTADO_POLIZA: Record<CodigoEstadoPoliza, string> = {
   POR_REGISTRAR_ACTA: 'POLIZA_ESTADO_POR_REGISTRAR_ACTA_ID',
   REGISTRADA: 'POLIZA_ESTADO_REGISTRADA_ID',
@@ -23,7 +18,6 @@ export const VARIABLES_ESTADO_POLIZA: Record<CodigoEstadoPoliza, string> = {
 export const VARIABLE_TIPO_DOCUMENTO_ACTA_POLIZA =
   'POLIZA_TIPO_DOCUMENTO_ACTA_ID';
 
-/** Rol del supervisor que revisa el acta: aún no está definido (#447). */
 export const VARIABLE_ROL_SUPERVISOR_POLIZA = 'POLIZA_ROL_SUPERVISOR';
 
 export type IdsEstadoPoliza = Record<CodigoEstadoPoliza, number>;
@@ -51,7 +45,6 @@ function errorConfiguracion(
   );
 }
 
-/** Ids de los estados de la póliza; lanza 500 si alguno falta, no es entero o se repite. */
 export function leerIdsEstadoPoliza(config: ConfigService): IdsEstadoPoliza {
   const ids = {} as IdsEstadoPoliza;
   const faltantes: string[] = [];
@@ -81,7 +74,6 @@ export function leerIdsEstadoPoliza(config: ConfigService): IdsEstadoPoliza {
   return ids;
 }
 
-/** Id del tipo de documento del acta de aprobación de póliza; 500 si falta. */
 export function leerTipoDocumentoActaPoliza(config: ConfigService): number {
   const id = leerId(config, VARIABLE_TIPO_DOCUMENTO_ACTA_POLIZA);
   if (id === null) {
@@ -93,7 +85,6 @@ export function leerTipoDocumentoActaPoliza(config: ConfigService): number {
   return id;
 }
 
-/** Código del estado a partir de su id, o `null` si el id no es de este flujo. */
 export function codigoEstadoPoliza(
   ids: IdsEstadoPoliza,
   estadoParametroId: number,
@@ -104,7 +95,6 @@ export function codigoEstadoPoliza(
   );
 }
 
-/** Rol del supervisor, o `null` si la variable no está configurada. */
 export function leerRolSupervisorPoliza(config: ConfigService): string | null {
   const valor = String(config.get(VARIABLE_ROL_SUPERVISOR_POLIZA) ?? '').trim();
   return valor || null;
@@ -113,11 +103,6 @@ export function leerRolSupervisorPoliza(config: ConfigService): string | null {
 export const MENSAJE_SUPERVISOR_DESHABILITADO =
   'La aprobación del supervisor aún no está habilitada';
 
-/**
- * Rol del supervisor. Sin `POLIZA_ROL_SUPERVISOR` el paso del supervisor está deshabilitado a
- * propósito (se habilita en el siguiente sprint, #447): sus acciones responden 403 y el
- * flujo llega hasta EN_REVISION_SUPERVISOR.
- */
 export function exigirRolSupervisorPoliza(config: ConfigService): string {
   const rol = leerRolSupervisorPoliza(config);
   if (!rol) {

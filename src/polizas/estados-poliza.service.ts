@@ -47,10 +47,7 @@ import {
 
 const ENTIDAD_TIPO_POLIZA = 'poliza';
 
-/**
- * Id de la póliza en un amparo: número, texto o `{ id }` (forma del CRUD). `null` si no
- * tiene póliza o el valor no es un id válido (el CRUD responde por los valores inválidos).
- */
+/** Acepta número, texto o `{ id }`; `null` si no es un id válido. */
 export function idDePoliza(valor: unknown): number | null {
   const id = Number(
     valor !== null && typeof valor === 'object' ? (valor as any).id : valor,
@@ -60,11 +57,9 @@ export function idDePoliza(valor: unknown): number | null {
     : null;
 }
 
-/** Estado del contrato desde el que se registra la póliza (Rectoría termina la minuta ahí). */
 const ESTADO_CONTRATO_PARA_POLIZA =
   environment.ESTADOS_INTERNOS.MINUTA_APROBADA;
 
-/** Usuario que ejecuta la operación, ya validado contra su token. */
 interface Actor {
   usuario_id: number;
   usuario_rol: string;
@@ -80,10 +75,6 @@ interface EstadoActualPoliza {
   /** Estados activos, del más antiguo al más reciente. */
   historial: any[];
   actual: CodigoEstadoPoliza | null;
-  /**
-   * true si la póliza no tiene estados y se toma como POR_REGISTRAR_ACTA (póliza anterior
-   * al flujo, de Rectoría, con el contrato en MINUTA_APROBADA).
-   */
   inferido: boolean;
 }
 
@@ -94,14 +85,6 @@ export interface CuerpoRespuestaPoliza {
   Data: any;
 }
 
-/**
- * Flujo del acta de aprobación de póliza (#447, solo Rectoría).
- *
- * Valida token, rol, unidad y estado antes de escribir en gestion_contractual_crud, y
- * ordena las escrituras para que una falla no deje la póliza en un estado que no
- * corresponde (ver `crearPoliza` y `ejecutar`). IDEXUD no tiene el flujo: sus pólizas se
- * registran y editan sin estados.
- */
 @Injectable()
 export class EstadosPolizaService {
   private readonly logger = new Logger(EstadosPolizaService.name);
@@ -113,13 +96,6 @@ export class EstadosPolizaService {
     private readonly supervisorPrincipal: SupervisorPrincipalService,
   ) {}
 
-  // ---------------------------------------------------------------- POST /polizas
-
-  /**
-   * Crea la póliza. En Rectoría exige el contrato en MINUTA_APROBADA y registra
-   * POR_REGISTRAR_ACTA; si el estado no se registra, desactiva la póliza (borrado lógico) y
-   * responde el error. En IDEXUD solo crea la póliza.
-   */
   async crearPoliza(
     body: any,
     authorization?: string,
@@ -184,12 +160,6 @@ export class EstadosPolizaService {
     return this.respuestaCreada(poliza, this.aEstado(estado, ids));
   }
 
-  // ------------------------------------------------------------ PUT /polizas/{id}
-
-  /**
-   * Actualiza la póliza. En Rectoría solo en POR_REGISTRAR_ACTA, REGISTRADA y RECHAZADA
-   * (409 en los demás); en IDEXUD, sin estados.
-   */
   async actualizarPoliza(
     id: number,
     body: any,
@@ -231,18 +201,7 @@ export class EstadosPolizaService {
     });
   }
 
-  /**
-   * Edición en REGISTRADA: el acta cargada se armó con los datos anteriores, así que la
-   * póliza vuelve a POR_REGISTRAR_ACTA y el acta se desactiva. Orden de escrituras, para
-   * que nunca queden datos editados con la póliza en REGISTRADA:
-   * 1. Estado POR_REGISTRAR_ACTA. Si falla: 502 y nada cambió.
-   * 2. PUT de la póliza. Si falla: se desactiva el estado del paso 1 (la póliza vuelve a
-   *    REGISTRADA con sus datos de antes) y se responde el error; si tampoco se puede
-   *    desactivar, la póliza queda en POR_REGISTRAR_ACTA sin la edición, y se informa.
-   * 3. Desactiva las actas activas. Si falla, responde 200 con `actas_sin_desactivar`: la
-   *    póliza ya está en POR_REGISTRAR_ACTA, no se puede enviar al jefe y el próximo
-   *    registrar-acta las desactiva.
-   */
+  // Orden: estado → PUT de la póliza → desactivar actas; si falla el PUT se desactiva el estado nuevo.
   private async actualizarRegistrada(
     id: number,
     body: any,
@@ -340,8 +299,6 @@ export class EstadosPolizaService {
     };
   }
 
-  // ------------------------------------------------------- POST /polizas/estados
-
   async registrarEvento(
     polizaId: number,
     cambio: RegistrarEstadoPolizaDto,
@@ -364,9 +321,6 @@ export class EstadosPolizaService {
       estado.actual,
       cambio.evento,
     );
-    // Solo las acciones del supervisor necesitan su rol. Si falta, el paso del supervisor está
-    // deshabilitado y responden 403. Abogado y jefe no lo necesitan, ni siquiera al intentar
-    // una acción del supervisor.
     const rolSupervisor =
       candidatas.some((t) => t.actor === 'supervisor') &&
       !esRolFijo(pc.unidad, actor.usuario_rol)
@@ -414,17 +368,7 @@ export class EstadosPolizaService {
     };
   }
 
-  /**
-   * Escrituras de un evento, en este orden:
-   * 1. Acta nueva (si el evento la reemplaza). Si falla, no se escribió nada.
-   * 2. Estado destino. Si falla, desactiva el acta nueva: la póliza queda como estaba.
-   * 3. Desactiva las actas anteriores. Si falla, se informa en `actas_sin_desactivar` y la
-   *    próxima carga las desactiva (desactiva todas las anteriores a la nueva).
-   * 4. Estado siguiente (ACTA_APROBADA_JEFE → EN_REVISION_SUPERVISOR). Si falla, responde
-   *    502: la aprobación del jefe quedó registrada con su acta, y repetir aprobar desde
-   *    ACTA_APROBADA_JEFE completa solo este paso, sin otra acta ni otro estado.
-   * Así la póliza nunca queda en revisión sin acta.
-   */
+  // Orden: acta nueva → estado → desactivar actas anteriores → estado siguiente; si falla el estado se desactiva el acta nueva.
   private async ejecutar(
     pc: PolizaYContrato,
     ids: IdsEstadoPoliza,
@@ -562,9 +506,6 @@ export class EstadosPolizaService {
     };
   }
 
-  // -------------------------------------------------------- GET /polizas/estados
-
-  /** Estado actual, historial (del más antiguo al actual), acta vigente y acciones. */
   async consultarEstados(
     polizaId: number,
     authorization?: string,
@@ -598,8 +539,6 @@ export class EstadosPolizaService {
       ? ['abogado', 'jefe']
       : [];
     const rolSupervisor = leerRolSupervisorPoliza(this.config);
-    // Las acciones del supervisor solo se ofrecen al principal. Si no se puede verificar
-    // (contrato sin supervisor, servicio caído), la consulta responde igual con un aviso.
     let aviso: string | null = null;
     const esperaSupervisor =
       accionesPermitidasPoliza(
@@ -642,7 +581,7 @@ export class EstadosPolizaService {
         evento: t.evento,
         actividad: t.actividad,
         actor: t.actor,
-        // Rol que el MF envía como usuario_rol: así no copia la tabla de roles.
+        // Valor que el cliente envía como usuario_rol.
         rol: rolDelActor(pc.unidad, t.actor, rolSupervisor),
         destino: t.destino,
         ...(t.siguiente && { siguiente: t.siguiente }),
@@ -653,13 +592,7 @@ export class EstadosPolizaService {
     });
   }
 
-  // ------------------------------------------------- amparos (POST/PUT/DELETE)
-
-  /**
-   * Póliza a la que hoy pertenece el amparo guardado (`null` si no tiene). Si el amparo no
-   * existe responde `undefined`, para que la ruta siga y el CRUD responda su 404; si no se
-   * puede consultar, 502.
-   */
+  /** `undefined` si el amparo no existe: la ruta sigue y el CRUD responde su 404. */
   async polizaDelAmparo(amparoId: number): Promise<number | null | undefined> {
     let data: any;
     try {
@@ -684,14 +617,6 @@ export class EstadosPolizaService {
     return idDePoliza(data.Data.poliza_id);
   }
 
-  /**
-   * 409 si alguna de las pólizas es de Rectoría y no está en POR_REGISTRAR_ACTA ni RECHAZADA:
-   * sus amparos no se crean, modifican ni desactivan. Consulta todas antes de responder, así
-   * un lote no escribe nada si una está bloqueada. Siguen como hoy las pólizas de unidades sin
-   * el flujo (IDEXUD), las de Rectoría sin estado y con el contrato fuera de MINUTA_APROBADA,
-   * y las que no existen o están inactivas (el CRUD responde lo que corresponda). Si no se
-   * puede consultar una póliza, su contrato o su estado: 502.
-   */
   async exigirAmparosEditables(polizaIds: number[]): Promise<void> {
     const bloqueadas: Array<{ poliza_id: number; estado: string }> = [];
     for (const polizaId of [...new Set(polizaIds)]) {
@@ -726,8 +651,6 @@ export class EstadosPolizaService {
       { polizas_bloqueadas: bloqueadas },
     );
   }
-
-  // ------------------------------------------------------------- validaciones
 
   private leerActor(
     body: any,
@@ -766,10 +689,6 @@ export class EstadosPolizaService {
     return id;
   }
 
-  /**
-   * Valida el token (401) y, si hay actor, que su rol sea uno de los del usuario (403). Un
-   * usuario sin unidad ejecutora (p. ej. el supervisor) recibe sus roles sin unidades.
-   */
   private async permisosDe(
     authorization: string | undefined,
     actor?: Actor,
@@ -800,7 +719,6 @@ export class EstadosPolizaService {
     return permisos;
   }
 
-  /** POST y PUT /polizas: 422 si la unidad no registra pólizas; 403 por unidad o rol. */
   private validarRegistroEnUnidad(
     unidad: number,
     permisos: PermisosUnidadUsuario,
@@ -857,10 +775,6 @@ export class EstadosPolizaService {
     );
   }
 
-  /**
-   * Abogado y jefe: la unidad del contrato debe estar entre las del usuario. Supervisor: debe
-   * ser el supervisor principal del contrato (ver SupervisorPrincipalService).
-   */
   private async validarActor(
     actor: ActorPoliza,
     pc: PolizaYContrato,
@@ -881,11 +795,6 @@ export class EstadosPolizaService {
     }
   }
 
-  /**
-   * Documento que usa el evento: el que exige registrar-acta (validado en el DTO) y el de
-   * aprobar del jefe; el supervisor no envía documento, y al completar una aprobación ya
-   * registrada (desde ACTA_APROBADA_JEFE) se ignora.
-   */
   private documentoDelEvento(
     transicion: TransicionPoliza,
     actual: CodigoEstadoPoliza | null,
@@ -908,7 +817,6 @@ export class EstadosPolizaService {
     return cambio.documento;
   }
 
-  /** 422 si el contrato no está en MINUTA_APROBADA (6817). */
   private async validarContratoParaPoliza(contratoId: number): Promise<void> {
     const actual = await this.leerEstadoInternoContrato(contratoId);
     if (actual !== ESTADO_CONTRATO_PARA_POLIZA) {
@@ -918,8 +826,6 @@ export class EstadosPolizaService {
       );
     }
   }
-
-  // ------------------------------------------------------------------ lecturas
 
   private async leerPolizaYContrato(
     polizaId: number,
@@ -932,10 +838,6 @@ export class EstadosPolizaService {
     return { poliza, contratoId, unidad: Number(contrato.unidad_ejecutora_id) };
   }
 
-  /**
-   * Estado actual de la póliza. Una póliza sin estados de Rectoría, con el contrato en
-   * MINUTA_APROBADA, se toma como POR_REGISTRAR_ACTA (anterior al flujo).
-   */
   private async leerEstado(
     pc: PolizaYContrato,
     ids: IdsEstadoPoliza,
@@ -949,7 +851,6 @@ export class EstadosPolizaService {
         Number(ultimo.estado_parametro_id),
       );
       if (actual === null) {
-        // Un estado que no es de este flujo (p. ej. ids cambiados en la configuración).
         throw this.errorServicioExterno(
           `La póliza ${polizaId} tiene el estado ${ultimo.estado_parametro_id}, que no corresponde ` +
             'a los ids configurados en POLIZA_ESTADO_*_ID',
@@ -1069,7 +970,6 @@ export class EstadosPolizaService {
     return this.filas(data);
   }
 
-  /** Tipo del acta para la consulta: sin la variable, la consulta no muestra el acta. */
   private tipoActaSiExiste(): number | null {
     try {
       return leerTipoDocumentoActaPoliza(this.config);
@@ -1077,8 +977,6 @@ export class EstadosPolizaService {
       return null;
     }
   }
-
-  // ---------------------------------------------------------------- escrituras
 
   private async crearEnCrud(body: any): Promise<any> {
     const creada = await this.llamarCrud(
@@ -1180,8 +1078,6 @@ export class EstadosPolizaService {
     try {
       return validarRespuesta(await peticion());
     } catch (error) {
-      // Un 401 del CRUD (token ausente, inválido o vencido, #439) sale como 401 con el
-      // formato del MID, sin el cuerpo del CRUD ni el token.
       if (
         error instanceof ErrorServicio &&
         error.respondio &&
@@ -1209,8 +1105,6 @@ export class EstadosPolizaService {
       );
     }
   }
-
-  // ---------------------------------------------------------------- respuestas
 
   private respuestaCreada(poliza: any, estado: any): CuerpoRespuestaPoliza {
     return {
@@ -1246,7 +1140,6 @@ export class EstadosPolizaService {
     };
   }
 
-  /** POR_REGISTRAR_ACTA de una póliza anterior al flujo: no hay registro en estado_poliza. */
   private estadoInferido(ids: IdsEstadoPoliza) {
     return {
       id: null,
@@ -1304,10 +1197,6 @@ export class EstadosPolizaService {
     );
   }
 
-  /**
-   * 401 del CRUD a mitad de una operación ya iniciada: el mismo mensaje de
-   * NoAutorizadoException, más lo que se hizo para no dejarla a medias.
-   */
   private noAutorizado(detalle: string, data: Record<string, unknown>) {
     return this.error(
       HttpStatus.UNAUTHORIZED,
