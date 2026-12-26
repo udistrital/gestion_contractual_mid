@@ -408,7 +408,7 @@ export const TRANSICIONES: { [unidadEjecutora: number]: TransicionEstado[] } = {
   [UE.IDEXUD]: TRANSICIONES_IDEXUD,
 };
 
-/** Id de un estado que no existe en Parámetros (p. ej. los estados anteriores de IDEXUD en 0). */
+/** Id de un estado que no existe en Parámetros (0, hasta que exista el parámetro). */
 const SIN_ID = 0;
 
 /** Una fila que pasa por un estado sin id no se acepta hasta que exista el parámetro. */

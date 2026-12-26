@@ -16,8 +16,6 @@ export const environment = {
     EN_REVISION_CONTRAPARTES: 8471,
     // Rectoría: fin de la máquina cuando firman las dos partes (C17).
     MINUTA_APROBADA: 6817,
-    EN_REVISION_ORDENADOR: 0, // IDEXUD
-    REVISADO_ORDENADOR: 0, // IDEXUD. APROBADO_ORDENADOR en los diagramas de estados
     EN_FIRMA_ORDENADOR: 6801,
     FIRMADO_ORDENADOR: 6808,
     EN_FIRMA_CONTRATISTA: 6802,
