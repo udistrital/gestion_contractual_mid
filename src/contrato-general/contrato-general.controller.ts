@@ -280,6 +280,14 @@ export class ContratoGeneralController {
     summary:
       'Retorna información de contratos generales con filtros y paginación',
   })
+  @ApiQuery({
+    name: 'ids',
+    type: Boolean,
+    required: false,
+    default: false,
+    description:
+      'Deja cada id como id y agrega su nombre en un campo aparte (estado_parametro, tipo_contrato...)',
+  })
   @ApiResponse({
     status: 200,
     description: 'Lista de contratos generales',
@@ -287,9 +295,11 @@ export class ContratoGeneralController {
   async consultarContratos(
     @Query(new ValidationPipe({ transform: true }))
     queryParams: BaseQueryParamsDto,
+    @Query('ids', new DefaultValuePipe(false), new ParseBoolPipe())
+    ids?: boolean,
   ): Promise<StandardResponse<any[]>> {
     try {
-      const result = await this.contratoGeneralService.getAll(queryParams);
+      const result = await this.contratoGeneralService.getAll(queryParams, ids);
 
       return {
         Success: true,

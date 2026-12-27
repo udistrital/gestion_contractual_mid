@@ -284,6 +284,32 @@ describe('ContratoGeneralService', () => {
       });
     });
 
+    it('con ids el estado conserva su id y el nombre va en estado_parametro; sin ids el nombre reemplaza al id', async () => {
+      const contrato = () => ({
+        data: {
+          Data: {
+            id: 1,
+            estados: { estado_parametro_id: 1, estado_interno_parametro_id: 55 },
+          },
+        },
+      });
+
+      crudGetMock.mockResolvedValue(contrato());
+      const conIds = await service.getContratoTransformed(1, true);
+      expect(conIds.estados).toEqual({
+        estado_parametro_id: 1,
+        estado_parametro: 'Por suscribir',
+        estado_interno_parametro_id: 55,
+      });
+
+      crudGetMock.mockResolvedValue(contrato());
+      const sinIds = await service.getContratoTransformed(1);
+      expect(sinIds.estados).toEqual({
+        estado_parametro_id: 'Por suscribir',
+        estado_interno_parametro_id: 55,
+      });
+    });
+
     it('resuelve los campos cuyo nombre estaba mal en el mapa de parámetros', async () => {
       crudGetMock.mockResolvedValue({
         data: {
@@ -542,8 +568,8 @@ describe('ContratoGeneralService', () => {
         { unidad_ejecutora_id: 6819, vigencia_id: 9001, estado: SUSCRITO },
       );
       expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', { numero_contrato: 'ID-3' });
-      // La firma (E7) y, en la misma solicitud, la validación del supervisor (E9).
-      expect(orden).toEqual(['put', 'estado', 'estado']);
+      // El mock no avanza el estado actual, así que el MID no escribe E9 (se prueba aparte).
+      expect(orden).toEqual(['put', 'estado']);
       expect(resultado.numero_contrato).toBe('ID-3');
     });
 
@@ -555,7 +581,7 @@ describe('ContratoGeneralService', () => {
       expect(resultado.numero_contrato).toBe('ID-1');
       expect(conteoPostMock).not.toHaveBeenCalled();
       expect(crudPutMock).not.toHaveBeenCalled();
-      expect(crudPostMock).toHaveBeenCalledTimes(2);
+      expect(crudPostMock).toHaveBeenCalledTimes(1);
     });
 
     it('al pasar a SUSCRITO con una unidad dinámica, resuelve el prefijo desde Parámetros', async () => {
@@ -841,6 +867,15 @@ describe('ContratoGeneralService', () => {
       };
       const escritos = () =>
         crudPostMock.mock.calls.map(([, cuerpo]) => cuerpo.estado_interno_parametro_id);
+      // Simula otra solicitud que, justo después de la firma, deja el contrato en `luego`.
+      const otraSolicitudTrasLaFirma = (firma: number, ...luego: number[]) => {
+        const post = crudPostMock.getMockImplementation()!;
+        crudPostMock.mockImplementation(async (url: string, cuerpo: any) => {
+          const respuesta = await post(url, cuerpo);
+          if (cuerpo.estado_interno_parametro_id === firma) estados.push(...luego);
+          return respuesta;
+        });
+      };
       const leyoHistorial = () =>
         crudGetMock.mock.calls.some(
           ([url, opciones]) => url === 'estados-contrato/' && opciones?.params?.order === 'asc',
@@ -877,6 +912,21 @@ describe('ContratoGeneralService', () => {
           estado_interno_parametro_id: MINUTA_APROBADA,
           estado_parametro_id: SUSCRITO,
         });
+      });
+
+      it('no repite E9 si otra solicitud ya lo registró, ni lo escribe si el supervisor ya actuó', async () => {
+        crud([EN_FIRMA_CONTRATISTA]);
+        otraSolicitudTrasLaFirma(FIRMADO_CONTRATISTA, EN_VALIDACION);
+        await service.registrarEstado(42, firmaContratista);
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA]);
+        expect(estados.filter((id) => id === EN_VALIDACION)).toHaveLength(1);
+
+        jest.clearAllMocks();
+        crud([EN_FIRMA_CONTRATISTA]);
+        otraSolicitudTrasLaFirma(FIRMADO_CONTRATISTA, EN_VALIDACION, 99007);
+        await service.registrarEstado(42, firmaContratista);
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA]);
+        expect(estados[estados.length - 1]).toBe(99007);
       });
 
       it('si E9 falla dos veces propaga el error del CRUD; la firma ya quedó registrada', async () => {
@@ -992,6 +1042,25 @@ describe('ContratoGeneralService', () => {
       const escritos = () =>
         crudPostMock.mock.calls.map(([, cuerpo]) => cuerpo.estado_interno_parametro_id);
       const ordenadorYaFirmo = [CONTRAPARTES, EN_FIRMA_ORDENADOR, FIRMADO_ORDENADOR, EN_FIRMA_CONTRATISTA];
+      // Simula otra solicitud que, justo después de la firma, deja el contrato en `luego`.
+      const otraSolicitudTrasLaFirma = (firma: number, ...luego: number[]) => {
+        const post = crudPostMock.getMockImplementation()!;
+        crudPostMock.mockImplementation(async (url: string, cuerpo: any) => {
+          const respuesta = await post(url, cuerpo);
+          if (cuerpo.estado_interno_parametro_id === firma) estados.push(...luego);
+          return respuesta;
+        });
+      };
+
+      it('no repite el cierre si otra solicitud ya lo registró', async () => {
+        crud(ordenadorYaFirmo);
+        otraSolicitudTrasLaFirma(FIRMADO_CONTRATISTA, MINUTA_APROBADA);
+
+        await service.registrarEstado(42, firmaDelContratista);
+
+        expect(escritos()).toEqual([FIRMADO_CONTRATISTA]);
+        expect(estados.filter((id) => id === MINUTA_APROBADA)).toHaveLength(1);
+      });
 
       it('la segunda firma registra también MINUTA_APROBADA, a nombre de quien firmó', async () => {
         crud(ordenadorYaFirmo);
@@ -1318,6 +1387,47 @@ describe('ContratoGeneralService', () => {
           nombre: 'Proveedor',
         },
       });
+    });
+
+    it('getAll con ids deja cada id como id y agrega su nombre aparte, para que el MF decida con el id', async () => {
+      responder([
+        {
+          Id: 104,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          ProveedorNumeroDocumento: '123',
+          TipoPersonaId: 10,
+          UnidadEjecutoraId: 6818,
+          estados: [
+            {
+              id: 2,
+              contrato_general_id: { id: 104 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 55,
+              actual: true,
+            },
+          ],
+        },
+      ]);
+
+      const result = await service.getAll({}, true);
+
+      expect(result.Data[0]).toEqual(
+        expect.objectContaining({
+          id: 104,
+          tipo_contrato_id: 6540,
+          tipo_contrato: 'Prestación de servicios',
+          unidad_ejecutora_id: 6818,
+          estados: expect.objectContaining({
+            estado_parametro_id: 1,
+            estado_parametro: 'Por suscribir',
+            estado_interno_parametro_id: 55,
+          }),
+        }),
+      );
+      expect(result.Data[0].contratista).toEqual(
+        expect.objectContaining({ tipo_persona_id: 10, tipo_persona: 'Natural' }),
+      );
     });
 
     it('getAllWithIds separa id y nombre, y usa el id cuando el parámetro no existe', async () => {

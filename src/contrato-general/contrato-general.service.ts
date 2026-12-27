@@ -197,12 +197,15 @@ export class ContratoGeneralService {
             estadoParametroMap &&
             contratoTransformado.estados.estado_parametro_id != null
           ) {
-            ids
-              ? contratoTransformado.estados.estado_parametro
-              : (contratoTransformado.estados.estado_parametro_id =
-                  estadoParametroMap.get(
-                    contratoTransformado.estados.estado_parametro_id,
-                  )?.Nombre ?? contratoTransformado.estados.estado_parametro_id);
+            const estadoId = contratoTransformado.estados.estado_parametro_id;
+            const nombre = estadoParametroMap.get(estadoId)?.Nombre ?? estadoId;
+            // Con ids el id queda en estado_parametro_id y el nombre va aparte, como en
+            // el resto de campos; sin ids el nombre reemplaza al id.
+            if (ids) {
+              contratoTransformado.estados.estado_parametro = nombre;
+            } else {
+              contratoTransformado.estados.estado_parametro_id = nombre;
+            }
           }
         }
 
@@ -491,6 +494,7 @@ export class ContratoGeneralService {
 
   async getAll(
     queryParams: BaseQueryParamsDto,
+    ids: boolean = false,
   ): Promise<PaginatedResponse<any>> {
     try {
       const baseUrl = 'contratos-generales';
@@ -546,11 +550,12 @@ export class ContratoGeneralService {
 
       const results = await Promise.all(
         batches.map((batch) =>
-          this.transformarContratos(batch, cacheParametros),
+          this.transformarContratos(batch, cacheParametros, ids),
         ),
       );
       // La unidad ejecutora queda como id (no como nombre): el MF elige las
-      // acciones del listado con la máquina de estados de la unidad.
+      // acciones del listado con la máquina de estados de la unidad. Con ids
+      // todos los id ya quedan como id; esto conserva la respuesta sin ids.
       const data = flatten(results).map((contrato, i) => ({
         ...contrato,
         unidad_ejecutora_id: contratos[i].unidad_ejecutora_id,
@@ -1113,8 +1118,9 @@ export class ContratoGeneralService {
   }
 
   /**
-   * Escribe el cierre. Si el CRUD no respondió o respondió 5xx, lo intenta una vez más,
-   * salvo que el primer intento sí haya quedado registrado (se perdió la respuesta). El
+   * Escribe el cierre solo si el contrato sigue en la firma: si otra solicitud ya lo registró
+   * o el contrato ya avanzó, no escribe. Si el CRUD no respondió o respondió 5xx, lo intenta
+   * una vez más, con la misma comprobación (el primer intento pudo quedar registrado). El
    * error que no se reintenta, o el del reintento, se propaga tal como lo envió el CRUD
    * (status y cuerpo de su customerror), igual que en el resto de escrituras.
    */
@@ -1123,8 +1129,10 @@ export class ContratoGeneralService {
     transicion: TransicionEstado,
     cambio: Pick<RegistrarEstadoContratoDto, 'usuario_id' | 'usuario_rol'>,
   ): Promise<void> {
-    const escribir = () =>
-      this.escribirCrud(() =>
+    const escribir = async () => {
+      const actual = await this.leerEstadoInternoActual(contratoId);
+      if (!transicion.origen.includes(actual)) return;
+      await this.escribirCrud(() =>
         this.gestionContractualCrud.post(`${RECURSOS_CRUD.estadoContrato}/`, {
           estado_parametro_id: transicion.estadoGeneral,
           estado_interno_parametro_id: transicion.destino,
@@ -1133,6 +1141,7 @@ export class ContratoGeneralService {
           contrato_general_id: { id: contratoId },
         }),
       );
+    };
     try {
       await escribir();
       return;
@@ -1146,9 +1155,6 @@ export class ContratoGeneralService {
       );
     }
     try {
-      if ((await this.leerEstadoInternoActual(contratoId)) === transicion.destino) {
-        return;
-      }
       await escribir();
     } catch (error) {
       throw this.cierreNoRegistrado(contratoId, error);
