@@ -50,7 +50,12 @@ const CAMPOS_FILTRO_CONTRATO: Record<string, string> = {
   'contratista.tipo_persona_id': 'tipo_persona_id',
 };
 
-const ESTADO_INTERNO_APROBADO_JEFE = 6809;
+// Estados que fijan fecha_aprobado: el VoBo del jefe en Rectoría (6809) y la
+// firma del jefe en IDEXUD (FIRMADO_JEFE, E16), que es su aprobación.
+const ESTADOS_INTERNOS_APROBACION = [
+  6809,
+  environment.ESTADOS_INTERNOS.FIRMADO_JEFE,
+];
 
 // Campos que se piden al CRUD para el listado, con el nombre del campo en Go
 // (el CRUD los busca así). Incluye los datos que muestra la tabla de consulta
@@ -688,10 +693,10 @@ export class ContratoGeneralService {
   }
 
   private seleccionarAprobacionMasReciente(listaEstados: any[]): any | undefined {
-    const aprobaciones = listaEstados.filter(
-      (estado) =>
-        Number(estado?.estado_interno_parametro_id) ===
-        ESTADO_INTERNO_APROBADO_JEFE,
+    const aprobaciones = listaEstados.filter((estado) =>
+      ESTADOS_INTERNOS_APROBACION.includes(
+        Number(estado?.estado_interno_parametro_id),
+      ),
     );
     if (aprobaciones.length === 0) {
       return undefined;

@@ -29,7 +29,6 @@ export const environment = {
     EN_REVISION_ABOGADO: 8495,
     APROBADO_ABOGADO: 8496,
     FIRMADO_JEFE: 8497,
-    FIRMAS_COMPLETAS: 6817,
     RECHAZADO: 6803,
     DECLINADO: 6807,
   },

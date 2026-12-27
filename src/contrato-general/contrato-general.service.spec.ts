@@ -781,7 +781,7 @@ describe('ContratoGeneralService', () => {
           usuario_rol: 'ORDENADOR_DEL_GASTO',
         };
 
-        // El abogado(a) ya no registra FIRMAS_COMPLETAS tras la firma del contratista.
+        // El abogado(a) ya no registra MINUTA_APROBADA tras la firma del contratista.
         historial(6802, 6804);
         await rechazo(409, 'estado actual', {
           ...ordenadorToma,
@@ -1536,6 +1536,43 @@ describe('ContratoGeneralService', () => {
         fecha_creacion: '2026-02-01T10:00:00Z',
         fecha_aprobado: '2026-02-10',
       });
+    });
+
+    it('getAll toma fecha_aprobado de la firma del jefe (FIRMADO_JEFE) en IDEXUD', async () => {
+      responder([
+        {
+          Id: 206,
+          VigenciaId: 9001,
+          TipoContratoId: 6540,
+          ProveedorNumeroDocumento: '123',
+          TipoPersonaId: 10,
+          ClaseProveedorId: 5,
+          estados: [
+            {
+              id: 20,
+              contrato_general_id: { id: 206 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 99005, // FIRMADO_JEFE (mock)
+              fecha_evento: '2026-03-04T00:00:00Z',
+              fecha_creacion: '2026-03-04T15:00:00Z',
+              actual: false,
+            },
+            {
+              id: 21,
+              contrato_general_id: { id: 206 },
+              estado_parametro_id: 1,
+              estado_interno_parametro_id: 99996, // MINUTA_APROBADA (mock)
+              fecha_evento: '2026-03-04T00:00:00Z',
+              fecha_creacion: '2026-03-04T15:00:01Z',
+              actual: true,
+            },
+          ],
+        },
+      ]);
+
+      const result = await service.getAll({});
+
+      expect(result.Data[0].fecha_aprobado).toBe('2026-03-04');
     });
 
     it('usa tipo_persona de proveedores_mid cuando tipo_persona_id no está en Parámetros 132 (#426)', async () => {

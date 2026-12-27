@@ -316,7 +316,7 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
         validar(
           UE.RECTORIA,
           EI.FIRMADO_CONTRATISTA,
-          EI.FIRMAS_COMPLETAS,
+          EI.MINUTA_APROBADA,
           EG.SUSCRITO,
           ROLES.ABOGADO_RECTORIA,
           contratistaPrimero(),
