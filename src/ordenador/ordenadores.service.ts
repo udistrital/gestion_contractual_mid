@@ -116,6 +116,16 @@ export class OrdenadoresService {
     const datos = respuestaOrdenador.data?.Data;
     const ordenador = (Array.isArray(datos) ? datos[0] : datos) ?? null;
 
+    const dia = (fecha: unknown) => String(fecha ?? '').slice(0, 10);
+    const guardadoEl = dia(fila.fecha_creacion);
+    const vigenteAlGuardar =
+      !!ordenador &&
+      !!guardadoEl &&
+      dia(ordenador.fecha_inicio) <= guardadoEl &&
+      guardadoEl <= (dia(ordenador.fecha_fin) || '9999-12-31');
+
+    if (ordenador && vigenteAlGuardar) return ordenador;
+
     const roles = validarRespuesta(
       await this.ordenadorSupervisorMid.get<ContratoResponse>(
         '/rol-ordenador',
@@ -125,15 +135,7 @@ export class OrdenadoresService {
     const esRol =
       Array.isArray(roles) && roles.some((r: any) => Number(r?.id) === valor);
 
-    const dia = (fecha: unknown) => String(fecha ?? '').slice(0, 10);
-    const guardadoEl = dia(fila.fecha_creacion);
-    const vigenteAlGuardar =
-      !!ordenador &&
-      !!guardadoEl &&
-      dia(ordenador.fecha_inicio) <= guardadoEl &&
-      guardadoEl <= (dia(ordenador.fecha_fin) || '9999-12-31');
-
-    if (ordenador && (!esRol || vigenteAlGuardar)) return ordenador;
+    if (ordenador && !esRol) return ordenador;
     if (!esRol) return null;
 
     const actual = validarRespuesta(

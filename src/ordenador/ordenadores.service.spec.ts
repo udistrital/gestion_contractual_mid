@@ -168,6 +168,26 @@ describe('OrdenadoresService', () => {
     );
   });
 
+  it('si el ordenador estaba vigente al registrar no consulta /rol-ordenador aunque ese servicio falle', async () => {
+    filaCrud(203, '2025-03-10T09:00:00Z');
+    ordenadorMidMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/rol-ordenador')) {
+        throw { isAxiosError: true, response: { status: 502 } };
+      }
+      if (/\/ordenadores\/203$/.test(url)) {
+        return { status: 200, data: { Data: ordenadores['203'] } };
+      }
+      throw { isAxiosError: true, response: { status: 404 } };
+    });
+
+    const resultado = await service.getSupervisorData(42);
+
+    expect(resultado.nombre_ordenador).toBe('Ordenador Histórico');
+    expect(ordenadorMidMock).not.toHaveBeenCalledWith(
+      expect.stringContaining('/rol-ordenador'),
+    );
+  });
+
   it('responde 404 si el id no es de un ordenador ni de un cargo', async () => {
     filaCrud(999, '2026-12-22T17:00:00Z');
 
