@@ -221,6 +221,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "ids",
+            "required": false,
+            "in": "query",
+            "description": "Deja cada id como id y agrega su nombre en un campo aparte (estado_parametro, tipo_contrato...)",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
