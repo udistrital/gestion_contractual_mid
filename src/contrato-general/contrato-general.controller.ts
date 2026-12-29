@@ -319,6 +319,14 @@ export class ContratoGeneralController {
     summary:
       'Retorna información de contratos generales con filtros y paginación',
   })
+  @ApiQuery({
+    name: 'ids',
+    type: Boolean,
+    required: false,
+    default: false,
+    description:
+      'Deja cada id como id y agrega su nombre en un campo aparte (estado_parametro, tipo_contrato...)',
+  })
   @ApiResponse({
     status: 200,
     description: 'Lista de contratos generales',
@@ -331,9 +339,11 @@ export class ContratoGeneralController {
   async consultarContratos(
     @Query(new ValidationPipe({ transform: true }))
     queryParams: BaseQueryParamsDto,
+    @Query('ids', new DefaultValuePipe(false), new ParseBoolPipe())
+    ids?: boolean,
   ): Promise<StandardResponse<any[]>> {
     try {
-      const result = await this.contratoGeneralService.getAll(queryParams);
+      const result = await this.contratoGeneralService.getAll(queryParams, ids);
 
       return {
         Success: true,
@@ -474,7 +484,9 @@ export class ContratoGeneralController {
       'desde su estado interno actual debe existir una transición hacia estado_interno_parametro_id, ' +
       'con ese estado_parametro_id y autorizada para usuario_rol. ' +
       'En Rectoría, si la firma completa las dos de la ronda, registra además el cierre ' +
-      '(MINUTA_APROBADA, C17), que ningún cliente puede registrar.',
+      '(MINUTA_APROBADA, C17). En IDEXUD, tras la firma del contratista registra además ' +
+      'EN_VALIDACION_FIRMA_SUPERVISOR (E9) y tras la del jefe MINUTA_APROBADA (E18). ' +
+      'Ningún cliente puede registrar esos pasos automáticos.',
   })
   @ApiQuery({
     name: 'contrato_id',
@@ -492,8 +504,9 @@ export class ContratoGeneralController {
   @ApiResponse({
     status: 201,
     description:
-      'Estado registrado; Data = { estado, numero_contrato } y, si el MID registró el cierre ' +
-      'tras la segunda firma, cierre = { estado_interno_parametro_id, estado_parametro_id }',
+      'Estado registrado; Data = { estado, numero_contrato } y, si el MID registró un paso ' +
+      'automático tras la firma (C17, E9, E18), cierre = { estado_interno_parametro_id, ' +
+      'estado_parametro_id }',
   })
   @ApiResponse({
     status: 400,

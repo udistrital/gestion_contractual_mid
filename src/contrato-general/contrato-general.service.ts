@@ -52,7 +52,12 @@ const CAMPOS_FILTRO_CONTRATO: Record<string, string> = {
   'contratista.tipo_persona_id': 'tipo_persona_id',
 };
 
-const ESTADO_INTERNO_APROBADO_JEFE = 6809;
+// Estados que fijan fecha_aprobado: el VoBo del jefe en Rectoría (6809) y la
+// firma del jefe en IDEXUD (FIRMADO_JEFE, E16), que es su aprobación.
+const ESTADOS_INTERNOS_APROBACION = [
+  6809,
+  environment.ESTADOS_INTERNOS.FIRMADO_JEFE,
+];
 
 // Campos que se piden al CRUD para el listado, con el nombre del campo en Go
 // (el CRUD los busca así). Incluye los datos que muestra la tabla de consulta
@@ -200,12 +205,15 @@ export class ContratoGeneralService {
             estadoParametroMap &&
             contratoTransformado.estados.estado_parametro_id != null
           ) {
-            ids
-              ? contratoTransformado.estados.estado_parametro
-              : (contratoTransformado.estados.estado_parametro_id =
-                  estadoParametroMap.get(
-                    contratoTransformado.estados.estado_parametro_id,
-                  )?.Nombre ?? contratoTransformado.estados.estado_parametro_id);
+            const estadoId = contratoTransformado.estados.estado_parametro_id;
+            const nombre = estadoParametroMap.get(estadoId)?.Nombre ?? estadoId;
+            // Con ids el id queda en estado_parametro_id y el nombre va aparte, como en
+            // el resto de campos; sin ids el nombre reemplaza al id.
+            if (ids) {
+              contratoTransformado.estados.estado_parametro = nombre;
+            } else {
+              contratoTransformado.estados.estado_parametro_id = nombre;
+            }
           }
         }
 
@@ -495,6 +503,7 @@ export class ContratoGeneralService {
 
   async getAll(
     queryParams: BaseQueryParamsDto,
+    ids: boolean = false,
   ): Promise<PaginatedResponse<any>> {
     try {
       const baseUrl = 'contratos-generales';
@@ -550,11 +559,12 @@ export class ContratoGeneralService {
 
       const results = await Promise.all(
         batches.map((batch) =>
-          this.transformarContratos(batch, cacheParametros),
+          this.transformarContratos(batch, cacheParametros, ids),
         ),
       );
       // La unidad ejecutora queda como id (no como nombre): el MF elige las
-      // acciones del listado con la máquina de estados de la unidad.
+      // acciones del listado con la máquina de estados de la unidad. Con ids
+      // todos los id ya quedan como id; esto conserva la respuesta sin ids.
       const data = flatten(results).map((contrato, i) => ({
         ...contrato,
         unidad_ejecutora_id: contratos[i].unidad_ejecutora_id,
@@ -688,10 +698,10 @@ export class ContratoGeneralService {
   }
 
   private seleccionarAprobacionMasReciente(listaEstados: any[]): any | undefined {
-    const aprobaciones = listaEstados.filter(
-      (estado) =>
-        Number(estado?.estado_interno_parametro_id) ===
-        ESTADO_INTERNO_APROBADO_JEFE,
+    const aprobaciones = listaEstados.filter((estado) =>
+      ESTADOS_INTERNOS_APROBACION.includes(
+        Number(estado?.estado_interno_parametro_id),
+      ),
     );
     if (aprobaciones.length === 0) {
       return undefined;
@@ -989,7 +999,7 @@ export class ContratoGeneralService {
     const historial = requiereHistorial(unidad, actual)
       ? await this.leerHistorialEstadosInternos(contrato.id)
       : undefined;
-    // Segunda firma registrada sin el cierre (falló C17): se completa antes de validar.
+    // Firma registrada sin su paso automático (falló C17, E9 o E18): se completa antes de validar.
     const reintento = await this.completarCierrePendiente(
       contrato,
       cambio,
@@ -1024,9 +1034,11 @@ export class ContratoGeneralService {
   }
 
   /**
-   * C17 de Rectoría: si con la firma recién registrada la ronda tiene las dos firmas, el
-   * MID registra el cierre (MINUTA_APROBADA) en la misma solicitud, a nombre de quien
-   * firmó. Devuelve el estado del cierre, o `null` si falta una firma.
+   * Paso automático tras una firma, en la misma solicitud y a nombre de quien firmó:
+   * - Rectoría (C17): si con la firma la ronda tiene las dos firmas, MINUTA_APROBADA.
+   * - IDEXUD: tras la firma del contratista, EN_VALIDACION_FIRMA_SUPERVISOR (E9); tras la
+   *   del jefe, MINUTA_APROBADA (E18).
+   * Devuelve el estado registrado (`cierre` en la respuesta), o `null` si no aplica.
    */
   private async registrarCierreTrasFirma(
     contrato: any,
@@ -1039,7 +1051,10 @@ export class ContratoGeneralService {
     const firma = cambio.estado_interno_parametro_id;
     if (!puedeCerrarseTrasFirma(unidad, firma)) return null;
 
-    const historial = await this.leerHistorialEstadosInternos(contrato.id);
+    // Solo Rectoría depende de las firmas de la ronda; en IDEXUD basta la firma.
+    const historial = requiereHistorial(unidad, firma)
+      ? await this.leerHistorialEstadosInternos(contrato.id)
+      : [firma];
     // El historial ya trae la firma recién registrada; se asegura por si llega sin ella.
     const conFirma =
       historial[historial.length - 1] === firma ? historial : [...historial, firma];
@@ -1054,14 +1069,14 @@ export class ContratoGeneralService {
   }
 
   /**
-   * C17 de Rectoría pendiente: el contrato quedó en la segunda firma (FIRMADO_ORDENADOR o
-   * FIRMADO_CONTRATISTA con las dos firmas de la ronda) porque falló el registro del cierre.
+   * Paso automático pendiente: el contrato quedó en la firma porque falló el registro del
+   * paso que la sigue (C17 de Rectoría con las dos firmas de la ronda; E9 o E18 de IDEXUD).
    * Desde ese estado la tabla no permite ningún otro cambio, así que el MID registra ahora
-   * el cierre, a nombre de quien firmó:
+   * el paso, a nombre de quien firmó:
    * - si la solicitud repite esa firma (el reintento del mismo botón), responde como una firma
-   *   exitosa, con el cierre;
-   * - con cualquier otra solicitud, responde 409 indicando que el contrato quedó aprobado.
-   * Devuelve `null` si el contrato no tiene un cierre pendiente.
+   *   exitosa, con el paso en `cierre`;
+   * - con cualquier otra solicitud, responde 409 indicando en qué estado quedó el contrato.
+   * Devuelve `null` si el contrato no tiene un paso pendiente.
    */
   private async completarCierrePendiente(
     contrato: any,
@@ -1073,12 +1088,13 @@ export class ContratoGeneralService {
     const actual = registro
       ? Number(registro.estado_interno_parametro_id)
       : null;
-    if (!historial || !puedeCerrarseTrasFirma(unidad, actual)) return null;
-    const transicion = cierreTrasFirma(unidad, actual, historial);
+    if (!puedeCerrarseTrasFirma(unidad, actual)) return null;
+    // Rectoría ya leyó el historial (requiereHistorial); IDEXUD no lo necesita.
+    const transicion = cierreTrasFirma(unidad, actual, historial ?? [actual]);
     if (!transicion) return null;
 
     this.logger.warn(
-      `El contrato ${contrato.id} tenía las dos firmas sin el cierre (MINUTA_APROBADA); se registra ahora`,
+      `El contrato ${contrato.id} tenía la firma sin su paso automático (${transicion.destino}); se registra ahora`,
     );
     await this.escribirCierre(contrato.id, transicion, {
       usuario_id: Number(registro.usuario_id),
@@ -1104,8 +1120,11 @@ export class ContratoGeneralService {
         Success: false,
         Status: HttpStatus.CONFLICT,
         Message:
-          'El contrato ya tenía las dos firmas: se completó su aprobación (Minuta aprobada). ' +
-          'Actualice la consulta.',
+          transicion.destino === environment.ESTADOS_INTERNOS.MINUTA_APROBADA
+            ? 'El contrato ya tenía las dos firmas: se completó su aprobación (Minuta aprobada). ' +
+              'Actualice la consulta.'
+            : 'El contrato ya tenía la firma del contratista: pasó a validación de firma del ' +
+              'supervisor. Actualice la consulta.',
         Data: null,
       },
       HttpStatus.CONFLICT,
@@ -1113,8 +1132,9 @@ export class ContratoGeneralService {
   }
 
   /**
-   * Escribe el cierre. Si el CRUD no respondió o respondió 5xx, lo intenta una vez más,
-   * salvo que el primer intento sí haya quedado registrado (se perdió la respuesta). El
+   * Escribe el cierre solo si el contrato sigue en la firma: si otra solicitud ya lo registró
+   * o el contrato ya avanzó, no escribe. Si el CRUD no respondió o respondió 5xx, lo intenta
+   * una vez más, con la misma comprobación (el primer intento pudo quedar registrado). El
    * error que no se reintenta, o el del reintento, se propaga tal como lo envió el CRUD
    * (status y cuerpo de su customerror), igual que en el resto de escrituras.
    */
@@ -1123,8 +1143,10 @@ export class ContratoGeneralService {
     transicion: TransicionEstado,
     cambio: Pick<RegistrarEstadoContratoDto, 'usuario_id' | 'usuario_rol'>,
   ): Promise<void> {
-    const escribir = () =>
-      this.escribirCrud(() =>
+    const escribir = async () => {
+      const actual = await this.leerEstadoInternoActual(contratoId);
+      if (!transicion.origen.includes(actual)) return;
+      await this.escribirCrud(() =>
         this.gestionContractualCrud.post(`${RECURSOS_CRUD.estadoContrato}/`, {
           estado_parametro_id: transicion.estadoGeneral,
           estado_interno_parametro_id: transicion.destino,
@@ -1133,6 +1155,7 @@ export class ContratoGeneralService {
           contrato_general_id: { id: contratoId },
         }),
       );
+    };
     try {
       await escribir();
       return;
@@ -1146,20 +1169,16 @@ export class ContratoGeneralService {
       );
     }
     try {
-      if ((await this.leerEstadoInternoActual(contratoId)) === transicion.destino) {
-        return;
-      }
       await escribir();
     } catch (error) {
       throw this.cierreNoRegistrado(contratoId, error);
     }
   }
 
-  /** Deja en el log el contrato sin cierre y devuelve el mismo error, sin cambiarlo. */
+  /** Deja en el log el contrato sin el paso automático y devuelve el mismo error, sin cambiarlo. */
   private cierreNoRegistrado(contratoId: number, error: any): any {
     this.logger.error(
-      `El contrato ${contratoId} quedó con las dos firmas sin el cierre automático ` +
-        `(MINUTA_APROBADA): ${error?.message}`,
+      `El contrato ${contratoId} quedó con la firma sin su paso automático: ${error?.message}`,
     );
     return error;
   }
