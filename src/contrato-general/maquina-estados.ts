@@ -73,9 +73,10 @@ export interface TransicionEstado {
   pendiente?: string[];
   /**
    * Condición sobre las firmas de la ronda (ver `firmasDeLaRonda`): `pendiente` si la otra
-   * parte aún no firma (C15, C16) y `completas` si ya firmaron las dos (C17).
+   * parte aún no firma (C15, C16), `completas` si ya firmaron las dos (C17) y
+   * `sin_ordenador` si el ordenador aún no firma en la ronda actual (#456).
    */
-  firmas?: 'pendiente' | 'completas';
+  firmas?: 'pendiente' | 'completas' | 'sin_ordenador';
 }
 
 const BORRADOR_O_RECHAZADO = [EI.BORRADOR, EI.RECHAZADO];
@@ -117,9 +118,26 @@ const TRANSICIONES_RECTORIA: TransicionEstado[] = [
     origen: [EI.EN_REVISION_JEFE],
     evento: EVENTOS.RECHAZAR,
     actividad: 'Revisar y Aprobar Contrato y documentos',
-    roles: [ROLES.JEFE_RECTORIA],
+    roles: [ROLES.JEFE_RECTORIA, ROLES.ABOGADO_RECTORIA],
     destino: EI.RECHAZADO,
     estadoGeneral: EG.POR_SUSCRIBIR,
+  },
+  {
+    // #456: jefe y abogado pueden rechazar en Rectoría antes de la firma del ordenador.
+    origen: [
+      EI.APROBADO_JEFE,
+      EI.ENVIADO_SIN_APROBACION,
+      EI.EN_REVISION_CONTRAPARTES,
+      EI.EN_FIRMA_ORDENADOR,
+      EI.EN_FIRMA_CONTRATISTA,
+      EI.FIRMADO_CONTRATISTA,
+    ],
+    evento: EVENTOS.RECHAZAR,
+    actividad: 'Rechazar contrato antes de la firma del ordenador',
+    roles: [ROLES.JEFE_RECTORIA, ROLES.ABOGADO_RECTORIA],
+    destino: EI.RECHAZADO,
+    estadoGeneral: EG.POR_SUSCRIBIR,
+    firmas: 'sin_ordenador',
   },
   {
     // C7: el contrato queda disponible para la firma de las dos partes.
@@ -442,6 +460,7 @@ export function firmasDeLaRonda(historial: number[]): {
 function cumpleFirmas(t: TransicionEstado, historial: number[]): boolean {
   if (!t.firmas) return true;
   const { ordenador, contratista } = firmasDeLaRonda(historial);
+  if (t.firmas === 'sin_ordenador') return !ordenador;
   return (t.firmas === 'completas') === (ordenador && contratista);
 }
 
