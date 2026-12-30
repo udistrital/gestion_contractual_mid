@@ -9,7 +9,6 @@ export const CODIGOS_ESTADO_POLIZA = [
   'EN_REVISION_JEFE',
   'ACTA_APROBADA_JEFE',
   'EN_REVISION_SUPERVISOR',
-  'ACTA_APROBADA_SUPERVISOR',
   'RECHAZADA',
 ] as const;
 
@@ -93,13 +92,6 @@ const TRANSICIONES_POLIZA_RECTORIA: TransicionPoliza[] = [
     destino: 'ACTA_APROBADA_JEFE',
     siguiente: 'EN_REVISION_SUPERVISOR',
     acta: 'reemplazar',
-  },
-  {
-    origen: ['EN_REVISION_SUPERVISOR'],
-    evento: EVENTOS_POLIZA.APROBAR,
-    actividad: 'Revisar y aprobar acta',
-    actor: 'supervisor',
-    destino: 'ACTA_APROBADA_SUPERVISOR',
   },
   {
     origen: ['EN_REVISION_JEFE'],

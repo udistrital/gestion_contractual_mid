@@ -99,9 +99,10 @@ export class EstadosPolizaController {
       'documento; desde RECHAZADA exige documento, el acta corregida y firmada, que reemplaza ' +
       'la anterior: la póliza se mantiene en RECHAZADA hasta este envío); aprobar del jefe (desde EN_REVISION_JEFE, con documento: el acta ' +
       'con las dos firmas; registra ACTA_APROBADA_JEFE y enseguida EN_REVISION_SUPERVISOR); ' +
-      'aprobar del supervisor (desde EN_REVISION_SUPERVISOR, sin documento; sin POLIZA_ROL_SUPERVISOR ' +
-      'su paso está deshabilitado y responde 403); rechazar (jefe o ' +
-      'supervisor según el estado, con motivo). registrar ocurre solo en POST /polizas. El acta ' +
+      'rechazar (jefe desde EN_REVISION_JEFE o supervisor desde EN_REVISION_SUPERVISOR, con ' +
+      'motivo; sin POLIZA_ROL_SUPERVISOR el paso del supervisor está deshabilitado y responde ' +
+      '403). EN_REVISION_SUPERVISOR es el último estado. registrar ocurre solo en ' +
+      'POST /polizas. El acta ' +
       'nueva se registra antes del estado y las anteriores se desactivan después: la póliza ' +
       'nunca queda en revisión sin acta. Si falla EN_REVISION_SUPERVISOR, responde 502 y la ' +
       'póliza queda en ACTA_APROBADA_JEFE: repetir aprobar completa solo ese paso. El ' +

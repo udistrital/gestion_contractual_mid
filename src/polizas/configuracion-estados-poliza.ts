@@ -11,7 +11,6 @@ export const VARIABLES_ESTADO_POLIZA: Record<CodigoEstadoPoliza, string> = {
   EN_REVISION_JEFE: 'POLIZA_ESTADO_EN_REVISION_JEFE_ID',
   ACTA_APROBADA_JEFE: 'POLIZA_ESTADO_ACTA_APROBADA_JEFE_ID',
   EN_REVISION_SUPERVISOR: 'POLIZA_ESTADO_EN_REVISION_SUPERVISOR_ID',
-  ACTA_APROBADA_SUPERVISOR: 'POLIZA_ESTADO_ACTA_APROBADA_SUPERVISOR_ID',
   RECHAZADA: 'POLIZA_ESTADO_RECHAZADA_ID',
 };
 
@@ -101,7 +100,7 @@ export function leerRolSupervisorPoliza(config: ConfigService): string | null {
 }
 
 export const MENSAJE_SUPERVISOR_DESHABILITADO =
-  'La aprobación del supervisor aún no está habilitada';
+  'La revisión del supervisor aún no está habilitada';
 
 export function exigirRolSupervisorPoliza(config: ConfigService): string {
   const rol = leerRolSupervisorPoliza(config);
