@@ -193,8 +193,8 @@ export class EstadosPolizaService {
           : `La póliza no tiene estado y su contrato no está en MINUTA_APROBADA (${ESTADO_CONTRATO_PARA_POLIZA}): no se puede editar`,
       );
     }
-    if (actual === 'REGISTRADA') {
-      return this.actualizarRegistrada(id, body, pc, ids, actor);
+    if (actual === 'ACTA_REGISTRADA') {
+      return this.actualizarActaRegistrada(id, body, pc, ids, actor);
     }
     return this.respuestaActualizada(await this.putPoliza(id, body, pc), {
       acta_desactualizada: false,
@@ -202,7 +202,7 @@ export class EstadosPolizaService {
   }
 
   // Orden: estado → PUT de la póliza → desactivar actas; si falla el PUT se desactiva el estado nuevo.
-  private async actualizarRegistrada(
+  private async actualizarActaRegistrada(
     id: number,
     body: any,
     pc: PolizaYContrato,
@@ -211,7 +211,7 @@ export class EstadosPolizaService {
   ): Promise<CuerpoRespuestaPoliza> {
     if (!Number.isInteger(actor.usuario_id) || actor.usuario_id <= 0) {
       throw this.solicitudInvalida(
-        'usuario_id es obligatorio para editar una póliza en REGISTRADA: la edición la devuelve a POR_REGISTRAR_ACTA',
+        'usuario_id es obligatorio para editar una póliza en ACTA_REGISTRADA: la edición la devuelve a POR_REGISTRAR_ACTA',
       );
     }
     const tipoActa = leerTipoDocumentoActaPoliza(this.config);
@@ -239,7 +239,7 @@ export class EstadosPolizaService {
         );
       }
       throw this.errorServicioExterno(
-        `No se pudo actualizar la póliza y tampoco devolverla a REGISTRADA: quedó en ` +
+        `No se pudo actualizar la póliza y tampoco devolverla a ACTA_REGISTRADA: quedó en ` +
           'POR_REGISTRAR_ACTA sin la edición. Vuelva a guardar los cambios y cargue el acta',
         data,
       );

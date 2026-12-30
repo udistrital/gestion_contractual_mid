@@ -95,7 +95,7 @@ export class EstadosPolizaController {
       'Registra un evento del acta de aprobación de póliza (#447, Rectoría)',
     description:
       'Eventos (Rectoría): registrar-acta (abogado, desde POR_REGISTRAR_ACTA, con documento: el ' +
-      'acta firmada); enviar-a-jefe (abogado: desde REGISTRADA exige un acta activa y va sin ' +
+      'acta firmada); enviar-a-jefe (abogado: desde ACTA_REGISTRADA exige un acta activa y va sin ' +
       'documento; desde RECHAZADA exige documento, el acta corregida y firmada, que reemplaza ' +
       'la anterior: la póliza se mantiene en RECHAZADA hasta este envío); aprobar del jefe (desde EN_REVISION_JEFE, con documento: el acta ' +
       'con las dos firmas; registra ACTA_APROBADA_JEFE y enseguida EN_REVISION_SUPERVISOR); ' +

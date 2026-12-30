@@ -872,10 +872,10 @@ paths:
       description: >-
         Valida el token, que usuario_rol sea del usuario y edite pólizas en la
         unidad ejecutora del contrato, y que esa unidad esté autorizada. En
-        Rectoría solo se edita en POR_REGISTRAR_ACTA, REGISTRADA o RECHAZADA
+        Rectoría solo se edita en POR_REGISTRAR_ACTA, ACTA_REGISTRADA o RECHAZADA
         (409 en los demás); una póliza sin estados se toma como
         POR_REGISTRAR_ACTA si el contrato está en MINUTA_APROBADA. Editar en
-        REGISTRADA devuelve la póliza a POR_REGISTRAR_ACTA y desactiva el acta
+        ACTA_REGISTRADA devuelve la póliza a POR_REGISTRAR_ACTA y desactiva el acta
         (responde acta_desactualizada true; exige usuario_id): primero el
         estado, luego la póliza y al final el acta, y si falla la póliza se
         desactiva el estado nuevo. En IDEXUD, sin estados. No permite cambiar el
@@ -904,7 +904,7 @@ paths:
         description: >-
           Mismo body que PUT /polizas/:id del CRUD (parcial) más usuario_rol
           (obligatorio) y usuario_id (obligatorio si la póliza está en
-          REGISTRADA)
+          ACTA_REGISTRADA)
         content:
           application/json:
             schema:
@@ -927,7 +927,7 @@ paths:
         '200':
           description: >-
             Póliza actualizada; en Rectoría con acta_desactualizada (y, si era
-            REGISTRADA, estado, actas_desactivadas y actas_sin_desactivar)
+            ACTA_REGISTRADA, estado, actas_desactivadas y actas_sin_desactivar)
         '400':
           description: id no entero, cuerpo inválido o cambio de contrato
         '401':
@@ -945,7 +945,7 @@ paths:
         '500':
           description: >-
             Rectoría: faltan las variables POLIZA_ESTADO_*_ID (o
-            POLIZA_TIPO_DOCUMENTO_ACTA_ID al editar en REGISTRADA)
+            POLIZA_TIPO_DOCUMENTO_ACTA_ID al editar en ACTA_REGISTRADA)
         '502':
           description: Falla de gestion_contractual_crud o de la autenticación
       summary: Actualiza una póliza editable (#447)
@@ -1157,7 +1157,7 @@ paths:
       description: >-
         Eventos (Rectoría): registrar-acta (abogado, desde POR_REGISTRAR_ACTA,
         con documento: el acta firmada); enviar-a-jefe (abogado: desde
-        REGISTRADA exige un acta activa y va sin documento; desde RECHAZADA
+        ACTA_REGISTRADA exige un acta activa y va sin documento; desde RECHAZADA
         exige documento, el acta corregida y firmada, que reemplaza la anterior:
         la póliza se mantiene en RECHAZADA hasta este envío); aprobar del jefe
         (desde EN_REVISION_JEFE, con documento: el acta con las dos firmas;
@@ -1583,7 +1583,7 @@ components:
             Acta firmada. Obligatorio en registrar-acta (firma del abogado), en
             enviar-a-jefe desde RECHAZADA (acta corregida y firmada) y en
             aprobar del jefe (firmas del abogado y del jefe); no se envía en
-            enviar-a-jefe desde REGISTRADA, rechazar ni aprobar del supervisor
+            enviar-a-jefe desde ACTA_REGISTRADA, rechazar ni aprobar del supervisor
           allOf:
             - $ref: '#/components/schemas/DocumentoActaPolizaDto'
       required:

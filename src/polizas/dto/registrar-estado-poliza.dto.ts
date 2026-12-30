@@ -100,7 +100,7 @@ export class RegistrarEstadoPolizaDto {
     description:
       'Acta firmada. Obligatorio en registrar-acta (firma del abogado), en enviar-a-jefe desde ' +
       'RECHAZADA (acta corregida y firmada) y en aprobar del jefe (firmas del abogado y del jefe); ' +
-      'no se envía en enviar-a-jefe desde REGISTRADA, rechazar ni aprobar del supervisor',
+      'no se envía en enviar-a-jefe desde ACTA_REGISTRADA, rechazar ni aprobar del supervisor',
   })
   @ValidateIf(
     (o) =>

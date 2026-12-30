@@ -5,7 +5,7 @@ const { UNIDADES_EJECUTORAS: UE } = environment;
 
 export const CODIGOS_ESTADO_POLIZA = [
   'POR_REGISTRAR_ACTA',
-  'REGISTRADA',
+  'ACTA_REGISTRADA',
   'EN_REVISION_JEFE',
   'ACTA_APROBADA_JEFE',
   'EN_REVISION_SUPERVISOR',
@@ -66,11 +66,11 @@ const TRANSICIONES_POLIZA_RECTORIA: TransicionPoliza[] = [
     evento: EVENTOS_POLIZA.REGISTRAR_ACTA,
     actividad: 'Cargar acta de aprobación firmada por el abogado',
     actor: 'abogado',
-    destino: 'REGISTRADA',
+    destino: 'ACTA_REGISTRADA',
     acta: 'reemplazar',
   },
   {
-    origen: ['REGISTRADA'],
+    origen: ['ACTA_REGISTRADA'],
     evento: EVENTOS_POLIZA.ENVIAR_A_JEFE,
     actividad: 'Enviar acta a revisión del jefe',
     actor: 'abogado',
@@ -138,7 +138,7 @@ export const ROLES_REGISTRO_POLIZA: { [unidadEjecutora: number]: string[] } = {
 
 export const ESTADOS_POLIZA_EDITABLES: ReadonlyArray<CodigoEstadoPoliza> = [
   'POR_REGISTRAR_ACTA',
-  'REGISTRADA',
+  'ACTA_REGISTRADA',
   'RECHAZADA',
 ];
 
