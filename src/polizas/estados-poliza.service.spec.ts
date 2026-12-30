@@ -225,7 +225,7 @@ describe('EstadosPolizaService (#447)', () => {
 
       const registrada = await registrarActa(id, 1);
       expect(registrada.Data).toMatchObject({
-        estado: { codigo: 'REGISTRADA' },
+        estado: { codigo: 'ACTA_REGISTRADA' },
         acta: {
           entidad_tipo: 'poliza',
           entidad_id: id,
@@ -264,7 +264,7 @@ describe('EstadosPolizaService (#447)', () => {
       });
       expect(Data.historial.map((e) => [e.codigo, e.usuario_rol])).toEqual([
         ['POR_REGISTRAR_ACTA', ABOGADO],
-        ['REGISTRADA', ABOGADO],
+        ['ACTA_REGISTRADA', ABOGADO],
         ['EN_REVISION_JEFE', ABOGADO],
         ['ACTA_APROBADA_JEFE', JEFE],
         ['EN_REVISION_SUPERVISOR', JEFE],
@@ -332,14 +332,14 @@ describe('EstadosPolizaService (#447)', () => {
       expect(actasActivas(id)).toEqual([170503]);
       expect(await codigos(id)).toEqual([
         'POR_REGISTRAR_ACTA',
-        'REGISTRADA',
+        'ACTA_REGISTRADA',
         'EN_REVISION_JEFE',
         'RECHAZADA',
         'EN_REVISION_JEFE',
       ]);
     });
 
-    it('desde REGISTRADA el envío sigue sin documento y GET no lo pide', async () => {
+    it('desde ACTA_REGISTRADA el envío sigue sin documento y GET no lo pide', async () => {
       const id = (await crear()).Data.id;
       await registrarActa(id, 1);
       const { Data } = await consultar(id);
@@ -370,7 +370,7 @@ describe('EstadosPolizaService (#447)', () => {
       expect(actasActivas(id)).toEqual([170505]);
       expect(await codigos(id)).toEqual([
         'POR_REGISTRAR_ACTA',
-        'REGISTRADA',
+        'ACTA_REGISTRADA',
         'EN_REVISION_JEFE',
         'RECHAZADA',
         'EN_REVISION_JEFE',
@@ -487,7 +487,7 @@ describe('EstadosPolizaService (#447)', () => {
       await aprobarSupervisor(id);
       expect(await codigos(id)).toEqual([
         'POR_REGISTRAR_ACTA',
-        'REGISTRADA',
+        'ACTA_REGISTRADA',
         'EN_REVISION_JEFE',
         'ACTA_APROBADA_JEFE',
         'EN_REVISION_SUPERVISOR',
@@ -619,7 +619,7 @@ describe('EstadosPolizaService (#447)', () => {
       }
       expect(await codigos(id)).toEqual([
         'POR_REGISTRAR_ACTA',
-        'REGISTRADA',
+        'ACTA_REGISTRADA',
         'EN_REVISION_JEFE',
         'ACTA_APROBADA_JEFE',
         'EN_REVISION_SUPERVISOR',
@@ -689,7 +689,7 @@ describe('EstadosPolizaService (#447)', () => {
       expect(crud.escrituras()).toEqual(['POST estados-poliza']);
       expect(await codigos(id)).toEqual([
         'POR_REGISTRAR_ACTA',
-        'REGISTRADA',
+        'ACTA_REGISTRADA',
         'EN_REVISION_JEFE',
         'ACTA_APROBADA_JEFE',
         'EN_REVISION_SUPERVISOR',
@@ -929,7 +929,7 @@ describe('EstadosPolizaService (#447)', () => {
       await expect(actualizar(600)).resolves.toMatchObject({ Status: 200 });
 
       await registrarActa(600, 1);
-      expect(await codigos(600)).toEqual(['REGISTRADA']);
+      expect(await codigos(600)).toEqual(['ACTA_REGISTRADA']);
     });
 
     it('de Rectoría con el contrato fuera de 6817: sin estado, sin acciones y sin edición', async () => {
@@ -1057,7 +1057,7 @@ describe('EstadosPolizaService (#447)', () => {
       await registrarActa(id, 1);
       crud.fallar({ metodo: 'post', recurso: 'estados-poliza', veces: 1 });
       await rechazo(enviar(id), 502);
-      expect((await consultar(id)).Data.estado.codigo).toBe('REGISTRADA');
+      expect((await consultar(id)).Data.estado.codigo).toBe('ACTA_REGISTRADA');
       await enviar(id);
       crud.fallar({ metodo: 'post', recurso: 'estados-poliza', veces: 1 });
       await rechazo(rechazar(id), 502);
@@ -1073,7 +1073,7 @@ describe('EstadosPolizaService (#447)', () => {
   });
 
   describe('PUT /polizas/{id}', () => {
-    it('solo en POR_REGISTRAR_ACTA, REGISTRADA y RECHAZADA', async () => {
+    it('solo en POR_REGISTRAR_ACTA, ACTA_REGISTRADA y RECHAZADA', async () => {
       const id = (await crear()).Data.id;
       await expect(actualizar(id)).resolves.toMatchObject({
         Status: 200,
@@ -1095,7 +1095,7 @@ describe('EstadosPolizaService (#447)', () => {
       expect(crud.polizas.get(id).numero_poliza).toBe('P-4');
     });
 
-    describe('en REGISTRADA', () => {
+    describe('en ACTA_REGISTRADA', () => {
       let id: number;
       beforeEach(async () => {
         id = (await crear()).Data.id;
@@ -1142,7 +1142,9 @@ describe('EstadosPolizaService (#447)', () => {
         crud.fallar({ metodo: 'post', recurso: 'estados-poliza', veces: 1 });
         await rechazo(actualizar(id, { numero_poliza: 'P-9' }), 502);
         expect(crud.polizas.get(id).numero_poliza).toBe('P-1');
-        expect((await consultar(id)).Data.estado.codigo).toBe('REGISTRADA');
+        expect((await consultar(id)).Data.estado.codigo).toBe(
+          'ACTA_REGISTRADA',
+        );
         expect(actasActivas(id)).toEqual([170501]);
       });
 
@@ -1150,7 +1152,7 @@ describe('EstadosPolizaService (#447)', () => {
         [500, 502],
         [400, 400],
       ])(
-        'si el PUT falla (%i): desactiva el estado nuevo y la póliza sigue en REGISTRADA sin la edición (%i)',
+        'si el PUT falla (%i): desactiva el estado nuevo y la póliza sigue en ACTA_REGISTRADA sin la edición (%i)',
         async (statusCrud, statusMid) => {
           crud.fallar({
             metodo: 'put',
@@ -1160,7 +1162,9 @@ describe('EstadosPolizaService (#447)', () => {
           });
           await rechazo(actualizar(id, { numero_poliza: 'P-9' }), statusMid);
           expect(crud.polizas.get(id).numero_poliza).toBe('P-1');
-          expect((await consultar(id)).Data.estado.codigo).toBe('REGISTRADA');
+          expect((await consultar(id)).Data.estado.codigo).toBe(
+            'ACTA_REGISTRADA',
+          );
           expect(actasActivas(id)).toEqual([170501]);
           await enviar(id);
         },
@@ -1241,7 +1245,7 @@ describe('EstadosPolizaService (#447)', () => {
       await registrarActa(id, 1);
       const { Data } = await consultar(id, 'consulta');
       expect(Data).toMatchObject({
-        estado: { codigo: 'REGISTRADA' },
+        estado: { codigo: 'ACTA_REGISTRADA' },
         acta: { documento_id: 170501 },
       });
       expect(Data.acciones).toEqual([]);

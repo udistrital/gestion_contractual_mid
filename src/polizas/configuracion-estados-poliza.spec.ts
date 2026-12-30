@@ -34,7 +34,7 @@ describe('Configuración del flujo de pólizas (#447)', () => {
   it('una variable por estado; DEVUELTA pasó a RECHAZADA', () => {
     expect(Object.values(VARIABLES_ESTADO_POLIZA)).toEqual([
       'POLIZA_ESTADO_POR_REGISTRAR_ACTA_ID',
-      'POLIZA_ESTADO_REGISTRADA_ID',
+      'POLIZA_ESTADO_ACTA_REGISTRADA_ID',
       'POLIZA_ESTADO_EN_REVISION_JEFE_ID',
       'POLIZA_ESTADO_ACTA_APROBADA_JEFE_ID',
       'POLIZA_ESTADO_EN_REVISION_SUPERVISOR_ID',
@@ -100,7 +100,7 @@ describe('Configuración del flujo de pólizas (#447)', () => {
         config({ ...COMPLETA, POLIZA_ESTADO_RECHAZADA_ID: '90001' }),
       ),
     );
-    expect(mensaje).toContain('POLIZA_ESTADO_REGISTRADA_ID');
+    expect(mensaje).toContain('POLIZA_ESTADO_ACTA_REGISTRADA_ID');
     expect(mensaje).toContain('POLIZA_ESTADO_RECHAZADA_ID');
   });
 

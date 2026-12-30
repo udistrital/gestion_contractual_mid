@@ -28,7 +28,7 @@ const CONTRATO_BORRADOR = 44;
 
 const P_POR_REGISTRAR = 501;
 const P_RECHAZADA = 502;
-const P_REGISTRADA = 503;
+const P_ACTA_REGISTRADA = 503;
 const P_EN_REVISION_JEFE = 504;
 const P_APROBADA = 505;
 const P_IDEXUD = 506;
@@ -39,7 +39,7 @@ const A_LIBRE = 801;
 const A_BLOQUEADO = 802;
 const A_SIN_POLIZA = 803;
 const A_IDEXUD = 804;
-const A_REGISTRADA = 805;
+const A_ACTA_REGISTRADA = 805;
 const A_APROBADA = 806;
 const A_RECHAZADA = 807;
 const A_SIN_ESTADO = 808;
@@ -67,8 +67,8 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
       .conEstadoPoliza(P_POR_REGISTRAR, E.POR_REGISTRAR_ACTA)
       .conPoliza(P_RECHAZADA, CONTRATO)
       .conEstadoPoliza(P_RECHAZADA, E.RECHAZADA)
-      .conPoliza(P_REGISTRADA, CONTRATO)
-      .conEstadoPoliza(P_REGISTRADA, E.REGISTRADA)
+      .conPoliza(P_ACTA_REGISTRADA, CONTRATO)
+      .conEstadoPoliza(P_ACTA_REGISTRADA, E.ACTA_REGISTRADA)
       .conPoliza(P_EN_REVISION_JEFE, CONTRATO)
       .conEstadoPoliza(P_EN_REVISION_JEFE, E.EN_REVISION_JEFE)
       .conPoliza(P_APROBADA, CONTRATO)
@@ -80,7 +80,7 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
       .conAmparo(CONTRATO, P_EN_REVISION_JEFE, { id: A_BLOQUEADO })
       .conAmparo(CONTRATO, null, { id: A_SIN_POLIZA })
       .conAmparo(CONTRATO_IDEXUD, P_IDEXUD, { id: A_IDEXUD })
-      .conAmparo(CONTRATO, P_REGISTRADA, { id: A_REGISTRADA })
+      .conAmparo(CONTRATO, P_ACTA_REGISTRADA, { id: A_ACTA_REGISTRADA })
       .conAmparo(CONTRATO, P_APROBADA, { id: A_APROBADA })
       .conAmparo(CONTRATO, P_RECHAZADA, { id: A_RECHAZADA })
       .conAmparo(CONTRATO_BORRADOR, P_SIN_ESTADO, { id: A_SIN_ESTADO })
@@ -201,12 +201,12 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
       expect(amparo(A_BLOQUEADO).poliza_id).toEqual({ id: P_EN_REVISION_JEFE });
     });
 
-    it('409 en REGISTRADA y en ACTA_APROBADA_SUPERVISOR', async () => {
-      const registrada = await editar(A_REGISTRADA, { valor: 1 });
+    it('409 en ACTA_REGISTRADA y en ACTA_APROBADA_SUPERVISOR', async () => {
+      const registrada = await editar(A_ACTA_REGISTRADA, { valor: 1 });
       const aprobada = await editar(A_APROBADA, { valor: 1 });
 
       expect(registrada.status).toBe(409);
-      expect(registrada.body.Message).toContain('REGISTRADA');
+      expect(registrada.body.Message).toContain('ACTA_REGISTRADA');
       expect(aprobada.status).toBe(409);
       expect(aprobada.body.Message).toContain('ACTA_APROBADA_SUPERVISOR');
       expect(crud.escrituras()).toEqual([]);

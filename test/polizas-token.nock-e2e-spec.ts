@@ -215,12 +215,12 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
   }
 
   async function polizaEn(
-    estado: 'POR_REGISTRAR_ACTA' | 'REGISTRADA' | 'EN_REVISION_SUPERVISOR',
+    estado: 'POR_REGISTRAR_ACTA' | 'ACTA_REGISTRADA' | 'EN_REVISION_SUPERVISOR',
   ) {
     const id = (await crearPoliza().expect(201)).body.Data.id as number;
     if (estado === 'POR_REGISTRAR_ACTA') return id;
     await registrarActa(id, 1).expect(201);
-    if (estado === 'REGISTRADA') return id;
+    if (estado === 'ACTA_REGISTRADA') return id;
     await evento(id, { evento: 'enviar-a-jefe', ...abogado }, 'abogado').expect(
       201,
     );
@@ -426,13 +426,13 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
       esperarSinToken(respuesta);
     });
 
-    it('editar en REGISTRADA: 401 en el PUT, vuelve a REGISTRADA con su acta', async () => {
-      const id = await polizaEn('REGISTRADA');
+    it('editar en ACTA_REGISTRADA: 401 en el PUT, vuelve a ACTA_REGISTRADA con su acta', async () => {
+      const id = await polizaEn('ACTA_REGISTRADA');
       crud.fallar({ metodo: 'put', recurso: 'polizas', status: 401 });
       const { respuesta } = await llamar(editar(id));
       expect(respuesta.status).toBe(401);
       expect(respuesta.body).toEqual(MID_401);
-      expect(estadosDe(id).slice(-1)[0]).toBe(E.REGISTRADA);
+      expect(estadosDe(id).slice(-1)[0]).toBe(E.ACTA_REGISTRADA);
       expect(actasActivasDe(id)).toHaveLength(1);
       expect(crud.polizas.get(id).numero_poliza).toBe('P-1');
     });

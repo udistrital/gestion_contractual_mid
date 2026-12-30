@@ -233,7 +233,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
         actividad: expect.any(String),
         actor: 'abogado',
         rol: ABOGADO,
-        destino: 'REGISTRADA',
+        destino: 'ACTA_REGISTRADA',
         requiere_motivo: false,
         requiere_documento: true,
       },
@@ -284,7 +284,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       body.Data.historial.map((e) => [e.codigo, e.usuario_rol, e.motivo]),
     ).toEqual([
       ['POR_REGISTRAR_ACTA', ABOGADO, null],
-      ['REGISTRADA', ABOGADO, null],
+      ['ACTA_REGISTRADA', ABOGADO, null],
       ['EN_REVISION_JEFE', ABOGADO, null],
       ['RECHAZADA', JEFE, 'Corregir el valor asegurado'],
       ['EN_REVISION_JEFE', ABOGADO, null],
@@ -387,7 +387,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     // Los reintentos del cliente del CRUD ante la falla simulada toman varios segundos.
   }, 30000);
 
-  it('PUT en REGISTRADA: vuelve a POR_REGISTRAR_ACTA y desactiva el acta', async () => {
+  it('PUT en ACTA_REGISTRADA: vuelve a POR_REGISTRAR_ACTA y desactiva el acta', async () => {
     const id = await nuevaPoliza();
     await registrarActa(id).expect(201);
     const res = await actualizar(id, { numero_poliza: 'P-7' }).expect(200);
@@ -557,7 +557,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       );
     });
 
-    it('enviar-a-jefe desde REGISTRADA con documento', async () => {
+    it('enviar-a-jefe desde ACTA_REGISTRADA con documento', async () => {
       const id = await nuevaPoliza();
       await registrarActa(id).expect(201);
       const res = await evento(
@@ -566,7 +566,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
         'abogado',
       ).expect(400);
       expect(res.body.Message).toContain('documento no aplica');
-      expect(await estadoActual(id)).toBe('REGISTRADA');
+      expect(await estadoActual(id)).toBe('ACTA_REGISTRADA');
     });
 
     it('aprobar del jefe sin documento', async () => {
@@ -692,7 +692,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       await consultar(res.body.Data.poliza_id).expect(404);
     });
 
-    it('al registrar el acta y al registrar REGISTRADA', async () => {
+    it('al registrar el acta y al registrar ACTA_REGISTRADA', async () => {
       const id = await nuevaPoliza();
       crud.fallar({
         metodo: 'post',
@@ -713,7 +713,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
       expect(crud.documentos.filter((d) => d.activo)).toEqual([]);
     });
 
-    it('al editar en REGISTRADA: estado, PUT y desactivar el acta', async () => {
+    it('al editar en ACTA_REGISTRADA: estado, PUT y desactivar el acta', async () => {
       const id = await nuevaPoliza();
       await registrarActa(id).expect(201);
       crud.fallar({
@@ -723,7 +723,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
         veces: 1,
       });
       await actualizar(id, { numero_poliza: 'P-8' }).expect(502);
-      expect(await estadoActual(id)).toBe('REGISTRADA');
+      expect(await estadoActual(id)).toBe('ACTA_REGISTRADA');
       crud
         .fallar({ metodo: 'put', recurso: 'polizas', status: 500, veces: 1 })
         .fallar({
@@ -779,12 +779,12 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
         veces: 1,
       });
       await enviar(id).expect(502);
-      expect(await estadoActual(id)).toBe('REGISTRADA');
+      expect(await estadoActual(id)).toBe('ACTA_REGISTRADA');
       crud.fallar({ metodo: 'put', recurso: 'polizas', status: 500, veces: 1 });
       await actualizar(id).expect(502);
       crud.fallar({ metodo: 'put', recurso: 'polizas', status: 400, veces: 1 });
       await actualizar(id).expect(400);
-      expect(await estadoActual(id)).toBe('REGISTRADA');
+      expect(await estadoActual(id)).toBe('ACTA_REGISTRADA');
       await enviar(id).expect(201);
       crud.fallar({
         metodo: 'post',
