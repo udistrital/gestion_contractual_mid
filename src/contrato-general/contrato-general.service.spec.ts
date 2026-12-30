@@ -811,6 +811,64 @@ describe('ContratoGeneralService', () => {
         expect(crudPostMock).toHaveBeenCalledTimes(1);
         expect(crudPostMock.mock.calls[0][1].estado_interno_parametro_id).toBe(99996);
       });
+
+      it('#456: jefe y abogado pueden rechazar en Rectoría antes de la firma del ordenador y se bloquea después', async () => {
+        const RECHAZADO = 6803;
+        const historial = (...ids: number[]) =>
+          crudGetMock.mockImplementation(async (url: string, opciones: any) =>
+            url !== 'estados-contrato/'
+              ? contrato({ unidad_ejecutora_id: 6818, numero_contrato: 'R-1' })
+              : opciones.params.query.includes('actual:true')
+                ? { data: { Data: [{ estado_interno_parametro_id: ids[ids.length - 1], actual: true }] } }
+                : { data: { Data: ids.map((id) => ({ estado_interno_parametro_id: id })) } },
+          );
+        const rechazoDe = (rol: string, motivo = 'Cambio de ordenador') => ({
+          estado_parametro_id: POR_SUSCRIBIR,
+          estado_interno_parametro_id: RECHAZADO,
+          usuario_id: 19,
+          usuario_rol: rol,
+          motivo,
+        });
+
+        // Permitido en EN_REVISION_CONTRAPARTES para jefe y abogado, conservando actor y motivo.
+        historial(99997);
+        await service.registrarEstado(42, rechazoDe('JEFE_CONTRATACION_RECTOR', 'Ordenador vencido'));
+        expect(crudPostMock).toHaveBeenLastCalledWith(
+          'estados-contrato/',
+          expect.objectContaining({
+            estado_parametro_id: POR_SUSCRIBIR,
+            estado_interno_parametro_id: RECHAZADO,
+            usuario_id: 19,
+            usuario_rol: 'JEFE_CONTRATACION_RECTOR',
+            motivo: 'Ordenador vencido',
+          }),
+        );
+
+        // Permitido en FIRMADO_CONTRATISTA mientras el ordenador aún no firma.
+        crudPostMock.mockClear();
+        historial(99997, 6802, 6804);
+        await service.registrarEstado(42, rechazoDe('ABOGADO_CONTRATACION_RECTOR', 'Cambio de supervisor'));
+        expect(crudPostMock).toHaveBeenLastCalledWith(
+          'estados-contrato/',
+          expect.objectContaining({
+            estado_interno_parametro_id: RECHAZADO,
+            usuario_id: 19,
+            usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+            motivo: 'Cambio de supervisor',
+          }),
+        );
+
+        // Bloqueado en EN_FIRMA_CONTRATISTA si el ordenador ya firmó (pantalla desactualizada).
+        crudPostMock.mockClear();
+        historial(99997, 6801, 6808, 6802);
+        await rechazo(403, 'no puede realizar este cambio', rechazoDe('JEFE_CONTRATACION_RECTOR'));
+        await rechazo(403, 'no puede realizar este cambio', rechazoDe('ABOGADO_CONTRATACION_RECTOR'));
+
+        // Bloqueado en FIRMADO_ORDENADOR.
+        crudPostMock.mockClear();
+        historial(99997, 6801, 6808);
+        await rechazo(409, 'estado actual', rechazoDe('JEFE_CONTRATACION_RECTOR'));
+      });
     });
 
     describe('pasos automáticos de IDEXUD tras las firmas (E9, E18)', () => {
@@ -1092,14 +1150,16 @@ describe('ContratoGeneralService', () => {
       });
 
       it('fuera de las firmas de Rectoría no lee el historial', async () => {
-        crud([CONTRAPARTES]);
+        crud([6799]);
 
         await service.registrarEstado(42, {
-          ...firmaDelContratista,
-          estado_interno_parametro_id: EN_FIRMA_CONTRATISTA,
+          estado_parametro_id: POR_SUSCRIBIR,
+          estado_interno_parametro_id: 6800,
+          usuario_id: 7,
+          usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
         });
 
-        expect(escritos()).toEqual([EN_FIRMA_CONTRATISTA]);
+        expect(escritos()).toEqual([6800]);
         expect(crudGetMock).not.toHaveBeenCalledWith(
           'estados-contrato/',
           expect.objectContaining({ params: expect.objectContaining({ order: 'asc' }) }),

@@ -188,6 +188,9 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       .get('/estados-contrato/')
       .query(consultaEstadoActual)
       .reply(200, estadoActual(APROBADO_JEFE))
+      .get('/estados-contrato/')
+      .query((q) => q.order === 'asc')
+      .reply(200, { Status: '200', Data: [{ estado_interno_parametro_id: APROBADO_JEFE }] })
       .post('/contratos-generales/conteo-numero-contrato', {
         unidad_ejecutora_id: 6818,
         vigencia_id: 9001,
@@ -234,6 +237,7 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       .reply(200, { Data: contrato })
       .get('/estados-contrato/')
       .query(true)
+      .times(2)
       .reply(200, estadoActual(APROBADO_JEFE))
       .post('/contratos-generales/conteo-numero-contrato')
       .times(2)
@@ -308,8 +312,6 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       .get('/estados-contrato/')
       .query(consultaEstadoActual)
       .reply(200, estadoActual(EN_FIRMA_CONTRATISTA))
-      .post('/estados-contrato/', { ...firma, contrato_general_id: { id: 42 } })
-      .reply(201, { Status: '201', Data: { id: 10, actual: true } })
       .get('/estados-contrato/')
       .query({
         query: 'contrato_general_id.id:42,activo:true',
@@ -317,6 +319,7 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         order: 'asc',
         limit: '0',
       })
+      .times(2)
       .reply(200, {
         Status: '200',
         Data: [
@@ -327,6 +330,11 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
           FIRMADO_CONTRATISTA,
         ].map((estado_interno_parametro_id) => ({ estado_interno_parametro_id })),
       })
+      .post('/estados-contrato/', { ...firma, contrato_general_id: { id: 42 } })
+      .reply(201, { Status: '201', Data: { id: 10, actual: true } })
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(FIRMADO_CONTRATISTA))
       .post('/estados-contrato/', {
         estado_parametro_id: SUSCRITO,
         estado_interno_parametro_id: MINUTA_APROBADA,
@@ -375,21 +383,23 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       .get('/estados-contrato/')
       .query(consultaEstadoActual)
       .reply(200, estadoActual(EN_FIRMA_CONTRATISTA))
-      .post('/estados-contrato/', { ...firma, contrato_general_id: { id: 42 } })
-      .reply(201, { Status: '201', Data: { id: 10, actual: true } })
       .get('/estados-contrato/')
       .query((q) => q.order === 'asc')
+      .times(2)
       .reply(200, {
         Status: '200',
         Data: [EN_REVISION_CONTRAPARTES, 6801, 6808, EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA].map(
           (estado_interno_parametro_id) => ({ estado_interno_parametro_id }),
         ),
       })
+      .post('/estados-contrato/', { ...firma, contrato_general_id: { id: 42 } })
+      .reply(201, { Status: '201', Data: { id: 10, actual: true } })
       .post('/estados-contrato/', (cuerpo) => cuerpo.estado_interno_parametro_id === MINUTA_APROBADA)
       .reply(500, errorDelCrud)
       // Antes de reintentar, el MID revisa que el primer intento no haya quedado registrado.
       .get('/estados-contrato/')
       .query(consultaEstadoActual)
+      .times(2)
       .reply(200, estadoActual(FIRMADO_CONTRATISTA))
       .post('/estados-contrato/', (cuerpo) => cuerpo.estado_interno_parametro_id === MINUTA_APROBADA)
       .reply(500, errorDelCrud);
@@ -432,7 +442,11 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         .reply(200, { Status: '200', Data: contrato })
         .get('/estados-contrato/')
         .query(consultaEstadoActual)
-        .reply(200, estadoActual(actual));
+        .reply(200, estadoActual(actual))
+        .get('/estados-contrato/')
+        .query((q) => q.order === 'asc')
+        .optionally()
+        .reply(200, { Status: '200', Data: [{ estado_interno_parametro_id: actual }] });
       const escritura = sinEscribir();
       tokenConRoles([cuerpo.usuario_rol]);
 
