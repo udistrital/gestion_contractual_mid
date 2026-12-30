@@ -31,17 +31,30 @@ function error500(fn: () => unknown): string {
 }
 
 describe('Configuración del flujo de pólizas (#447)', () => {
-  it('una variable por estado; DEVUELTA pasó a RECHAZADA', () => {
+  it('una variable por estado', () => {
     expect(Object.values(VARIABLES_ESTADO_POLIZA)).toEqual([
       'POLIZA_ESTADO_POR_REGISTRAR_ACTA_ID',
       'POLIZA_ESTADO_ACTA_REGISTRADA_ID',
       'POLIZA_ESTADO_EN_REVISION_JEFE_ID',
       'POLIZA_ESTADO_ACTA_APROBADA_JEFE_ID',
       'POLIZA_ESTADO_EN_REVISION_SUPERVISOR_ID',
-      'POLIZA_ESTADO_ACTA_APROBADA_SUPERVISOR_ID',
       'POLIZA_ESTADO_RECHAZADA_ID',
     ]);
   });
+
+  it.each(['90005', '90004'])(
+    'POLIZA_ESTADO_ACTA_APROBADA_SUPERVISOR_ID configurada (%s) no se lee ni causa error',
+    (valor) => {
+      expect(
+        leerIdsEstadoPoliza(
+          config({
+            ...COMPLETA,
+            POLIZA_ESTADO_ACTA_APROBADA_SUPERVISOR_ID: valor,
+          }),
+        ),
+      ).toEqual(ESTADOS_POLIZA_PRUEBA);
+    },
+  );
 
   it('lee los ids, el tipo del acta y el rol del supervisor', () => {
     const ids = leerIdsEstadoPoliza(config(COMPLETA));
@@ -124,7 +137,7 @@ describe('Configuración del flujo de pólizas (#447)', () => {
     expect((error as HttpException).getResponse()).toEqual({
       Success: false,
       Status: 403,
-      Message: 'La aprobación del supervisor aún no está habilitada',
+      Message: 'La revisión del supervisor aún no está habilitada',
       Data: null,
     });
     expect(

@@ -21,14 +21,13 @@ const JEFE = ROLES.JEFE_RECTORIA;
 const SUPERVISOR = 'SUPERVISOR_POLIZA_PRUEBA';
 
 describe('Máquina de estados de la póliza (#447)', () => {
-  it('tiene los siete estados acordados con el analista', () => {
+  it('tiene los seis estados acordados', () => {
     expect(CODIGOS_ESTADO_POLIZA).toEqual([
       'POR_REGISTRAR_ACTA',
       'ACTA_REGISTRADA',
       'EN_REVISION_JEFE',
       'ACTA_APROBADA_JEFE',
       'EN_REVISION_SUPERVISOR',
-      'ACTA_APROBADA_SUPERVISOR',
       'RECHAZADA',
     ]);
   });
@@ -49,11 +48,13 @@ describe('Máquina de estados de la póliza (#447)', () => {
     });
   });
 
-  it('ACTA_APROBADA_SUPERVISOR es final y solo se edita antes de la revisión', () => {
+  it('EN_REVISION_SUPERVISOR solo sale con el rechazo del supervisor y solo se edita antes de la revisión', () => {
     const salidas = TRANSICIONES_POLIZA[RECTORIA].filter((t) =>
-      t.origen.includes('ACTA_APROBADA_SUPERVISOR'),
+      t.origen.includes('EN_REVISION_SUPERVISOR'),
     );
-    expect(salidas).toEqual([]);
+    expect(salidas.map((t) => `${t.evento}:${t.actor}`)).toEqual([
+      'rechazar:supervisor',
+    ]);
     expect(ESTADOS_POLIZA_EDITABLES).toEqual([
       'POR_REGISTRAR_ACTA',
       'ACTA_REGISTRADA',
@@ -94,12 +95,6 @@ describe('Máquina de estados de la póliza (#447)', () => {
       ['RECHAZADA', 'enviar-a-jefe', ABOGADO, 'EN_REVISION_JEFE'],
       ['EN_REVISION_JEFE', 'aprobar', JEFE, 'ACTA_APROBADA_JEFE'],
       ['ACTA_APROBADA_JEFE', 'aprobar', JEFE, 'ACTA_APROBADA_JEFE'],
-      [
-        'EN_REVISION_SUPERVISOR',
-        'aprobar',
-        SUPERVISOR,
-        'ACTA_APROBADA_SUPERVISOR',
-      ],
       ['EN_REVISION_JEFE', 'rechazar', JEFE, 'RECHAZADA'],
       ['EN_REVISION_SUPERVISOR', 'rechazar', SUPERVISOR, 'RECHAZADA'],
     ] as const)('%s --%s (%s)--> %s', (actual, evento, rol, destino) => {
@@ -129,12 +124,12 @@ describe('Máquina de estados de la póliza (#447)', () => {
         },
       });
       expect(
-        validar('EN_REVISION_SUPERVISOR', 'aprobar', SUPERVISOR),
+        validar('EN_REVISION_SUPERVISOR', 'rechazar', SUPERVISOR),
       ).toMatchObject({
-        transicion: { actor: 'supervisor' },
+        transicion: { actor: 'supervisor', requiereMotivo: true },
       });
       expect(
-        validar('EN_REVISION_SUPERVISOR', 'aprobar', SUPERVISOR),
+        validar('EN_REVISION_SUPERVISOR', 'rechazar', SUPERVISOR),
       ).not.toHaveProperty('transicion.acta');
     });
 
@@ -161,7 +156,8 @@ describe('Máquina de estados de la póliza (#447)', () => {
       ['EN_REVISION_SUPERVISOR', 'rechazar', JEFE],
       ['RECHAZADA', 'rechazar', SUPERVISOR],
       ['EN_REVISION_JEFE', 'rechazar', SUPERVISOR],
-      ['ACTA_APROBADA_SUPERVISOR', 'aprobar', SUPERVISOR],
+      ['EN_REVISION_SUPERVISOR', 'aprobar', SUPERVISOR],
+      ['EN_REVISION_SUPERVISOR', 'aprobar', ABOGADO],
       [null, 'registrar-acta', ABOGADO],
     ] as const)('%s --%s (%s)--> estado', (actual, evento, rol) => {
       expect(validar(actual, evento, rol)).toEqual({
@@ -175,7 +171,7 @@ describe('Máquina de estados de la póliza (#447)', () => {
       ['EN_REVISION_JEFE', 'rechazar', ROLES.ABOGADO_IDEXUD],
       ['ACTA_REGISTRADA', 'enviar-a-jefe', JEFE],
       ['POR_REGISTRAR_ACTA', 'registrar-acta', ROLES.ABOGADO_IDEXUD],
-      ['EN_REVISION_SUPERVISOR', 'aprobar', ABOGADO],
+      ['EN_REVISION_SUPERVISOR', 'rechazar', ABOGADO],
     ] as const)('%s --%s (%s)--> rol', (actual, evento, rol) => {
       expect(validar(actual, evento, rol)).toEqual({
         permitido: false,
@@ -188,7 +184,7 @@ describe('Máquina de estados de la póliza (#447)', () => {
         validarEventoPoliza(
           RECTORIA,
           'EN_REVISION_SUPERVISOR',
-          'aprobar',
+          'rechazar',
           SUPERVISOR,
           null,
         ),
@@ -223,7 +219,6 @@ describe('Máquina de estados de la póliza (#447)', () => {
       ]);
       expect(eventos('ACTA_APROBADA_JEFE', [JEFE])).toEqual(['aprobar:jefe']);
       expect(eventos('EN_REVISION_SUPERVISOR', [SUPERVISOR])).toEqual([
-        'aprobar:supervisor',
         'rechazar:supervisor',
       ]);
       expect(
@@ -235,9 +230,7 @@ describe('Máquina de estados de la póliza (#447)', () => {
       expect(eventos('RECHAZADA', [ABOGADO])).toEqual([
         'enviar-a-jefe:abogado',
       ]);
-      expect(
-        eventos('ACTA_APROBADA_SUPERVISOR', [ABOGADO, JEFE, SUPERVISOR]),
-      ).toEqual([]);
+      expect(eventos('EN_REVISION_SUPERVISOR', [ABOGADO, JEFE])).toEqual([]);
       expect(eventos(null, [ABOGADO])).toEqual([]);
     });
   });

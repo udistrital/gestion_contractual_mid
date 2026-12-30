@@ -215,7 +215,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
   const estadoActual = async (polizaId: number) =>
     (await consultar(polizaId).expect(200)).body.Data.estado.codigo;
 
-  it('recorrido completo con rechazo del jefe y reenvío, hasta la aprobación del supervisor principal', async () => {
+  it('recorrido completo con rechazo del jefe y reenvío, hasta EN_REVISION_SUPERVISOR', async () => {
     const creada = await crearPoliza().expect(201);
     const id = creada.body.Data.id;
     expect(creada.body).toMatchObject({
@@ -298,26 +298,18 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     const paraSupervisor = await consultar(id, 'supervisor').expect(200);
     expect(
       paraSupervisor.body.Data.acciones.map((a) => [a.evento, a.rol]),
-    ).toEqual([
-      ['aprobar', ROL_SUPERVISOR_PRUEBA],
-      ['rechazar', ROL_SUPERVISOR_PRUEBA],
-    ]);
-    const final = await evento(
+    ).toEqual([['rechazar', ROL_SUPERVISOR_PRUEBA]]);
+    const sinAprobacion = await evento(
       id,
       { evento: 'aprobar', ...supervisor },
       'supervisor',
-    ).expect(201);
-    expect(final.body.Data.estado).toMatchObject({
-      codigo: 'ACTA_APROBADA_SUPERVISOR',
-      usuario_rol: ROL_SUPERVISOR_PRUEBA,
-    });
-    expect(
-      (await consultar(id, 'supervisor').expect(200)).body.Data.acciones,
-    ).toEqual([]);
+    ).expect(409);
+    expect(sinAprobacion.body.Message).toContain('EN_REVISION_SUPERVISOR');
+    expect(await estadoActual(id)).toBe('EN_REVISION_SUPERVISOR');
     await actualizar(id).expect(409);
   });
 
-  it('supervisor: solo el principal (menor id) aprueba o rechaza; el rechazo vuelve al abogado', async () => {
+  it('supervisor: solo el principal (menor id) rechaza; el rechazo vuelve al abogado', async () => {
     const id = await nuevaPoliza();
     await registrarActa(id).expect(201);
     await enviar(id).expect(201);
@@ -328,7 +320,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     ).toEqual([]);
     const ajeno = await evento(
       id,
-      { evento: 'aprobar', ...supervisor },
+      { evento: 'rechazar', ...supervisor, motivo: 'Falta la firma del jefe' },
       'supervisor-2',
     ).expect(403);
     expect(ajeno.body.Message).toContain('supervisor principal');
@@ -347,7 +339,7 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     await aprobarJefe(id, 5).expect(201);
     const sinSupervisor = await evento(
       id,
-      { evento: 'aprobar', ...supervisor },
+      { evento: 'rechazar', ...supervisor, motivo: 'Falta la firma del jefe' },
       'supervisor',
     ).expect(422);
     expect(sinSupervisor.body.Message).toContain(
@@ -357,9 +349,11 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     crud.supervisores.forEach((s) => (s.activo = true));
     // Falla persistente: el cliente del CRUD reintenta las consultas.
     crud.fallar({ metodo: 'get', recurso: 'supervisores', status: 500 });
-    await evento(id, { evento: 'aprobar', ...supervisor }, 'supervisor').expect(
-      502,
-    );
+    await evento(
+      id,
+      { evento: 'rechazar', ...supervisor, motivo: 'Falta la firma del jefe' },
+      'supervisor',
+    ).expect(502);
     const conAviso = await consultar(id, 'supervisor').expect(200);
     expect(conAviso.body.Data.acciones).toEqual([]);
     expect(conAviso.body.Data.aviso).toContain('supervisores');
@@ -368,13 +362,13 @@ describe('Estados de póliza (#447, e2e con nock)', () => {
     await reiniciar(entornoSin('POLIZA_ROL_SUPERVISOR'));
     const sinRol = await evento(
       id,
-      { evento: 'aprobar', ...supervisor },
+      { evento: 'rechazar', ...supervisor, motivo: 'Falta la firma del jefe' },
       'supervisor',
     ).expect(403);
     expect(sinRol.body).toEqual({
       Success: false,
       Status: 403,
-      Message: 'La aprobación del supervisor aún no está habilitada',
+      Message: 'La revisión del supervisor aún no está habilitada',
       Data: null,
     });
     const deshabilitado = await consultar(id, 'supervisor').expect(200);

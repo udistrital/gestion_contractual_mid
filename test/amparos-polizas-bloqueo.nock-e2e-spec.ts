@@ -30,7 +30,7 @@ const P_POR_REGISTRAR = 501;
 const P_RECHAZADA = 502;
 const P_ACTA_REGISTRADA = 503;
 const P_EN_REVISION_JEFE = 504;
-const P_APROBADA = 505;
+const P_EN_REVISION_SUPERVISOR = 505;
 const P_IDEXUD = 506;
 const P_SIN_ESTADO = 507;
 const P_INFERIDA = 508;
@@ -40,7 +40,7 @@ const A_BLOQUEADO = 802;
 const A_SIN_POLIZA = 803;
 const A_IDEXUD = 804;
 const A_ACTA_REGISTRADA = 805;
-const A_APROBADA = 806;
+const A_EN_REVISION_SUPERVISOR = 806;
 const A_RECHAZADA = 807;
 const A_SIN_ESTADO = 808;
 const A_INFERIDA = 809;
@@ -71,8 +71,8 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
       .conEstadoPoliza(P_ACTA_REGISTRADA, E.ACTA_REGISTRADA)
       .conPoliza(P_EN_REVISION_JEFE, CONTRATO)
       .conEstadoPoliza(P_EN_REVISION_JEFE, E.EN_REVISION_JEFE)
-      .conPoliza(P_APROBADA, CONTRATO)
-      .conEstadoPoliza(P_APROBADA, E.ACTA_APROBADA_SUPERVISOR)
+      .conPoliza(P_EN_REVISION_SUPERVISOR, CONTRATO)
+      .conEstadoPoliza(P_EN_REVISION_SUPERVISOR, E.EN_REVISION_SUPERVISOR)
       .conPoliza(P_IDEXUD, CONTRATO_IDEXUD)
       .conPoliza(P_SIN_ESTADO, CONTRATO_BORRADOR)
       .conPoliza(P_INFERIDA, CONTRATO)
@@ -81,7 +81,9 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
       .conAmparo(CONTRATO, null, { id: A_SIN_POLIZA })
       .conAmparo(CONTRATO_IDEXUD, P_IDEXUD, { id: A_IDEXUD })
       .conAmparo(CONTRATO, P_ACTA_REGISTRADA, { id: A_ACTA_REGISTRADA })
-      .conAmparo(CONTRATO, P_APROBADA, { id: A_APROBADA })
+      .conAmparo(CONTRATO, P_EN_REVISION_SUPERVISOR, {
+        id: A_EN_REVISION_SUPERVISOR,
+      })
       .conAmparo(CONTRATO, P_RECHAZADA, { id: A_RECHAZADA })
       .conAmparo(CONTRATO_BORRADOR, P_SIN_ESTADO, { id: A_SIN_ESTADO })
       .conAmparo(CONTRATO, P_INFERIDA, { id: A_INFERIDA });
@@ -185,7 +187,9 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
     });
 
     it('409 al vincular a una póliza bloqueada un amparo sin póliza', async () => {
-      const res = await editar(A_SIN_POLIZA, { poliza_id: P_APROBADA });
+      const res = await editar(A_SIN_POLIZA, {
+        poliza_id: P_EN_REVISION_SUPERVISOR,
+      });
 
       expect(res.status).toBe(409);
       expect(crud.escrituras()).toEqual([]);
@@ -201,14 +205,14 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
       expect(amparo(A_BLOQUEADO).poliza_id).toEqual({ id: P_EN_REVISION_JEFE });
     });
 
-    it('409 en ACTA_REGISTRADA y en ACTA_APROBADA_SUPERVISOR', async () => {
+    it('409 en ACTA_REGISTRADA y en EN_REVISION_SUPERVISOR', async () => {
       const registrada = await editar(A_ACTA_REGISTRADA, { valor: 1 });
-      const aprobada = await editar(A_APROBADA, { valor: 1 });
+      const enSupervisor = await editar(A_EN_REVISION_SUPERVISOR, { valor: 1 });
 
       expect(registrada.status).toBe(409);
       expect(registrada.body.Message).toContain('ACTA_REGISTRADA');
-      expect(aprobada.status).toBe(409);
-      expect(aprobada.body.Message).toContain('ACTA_APROBADA_SUPERVISOR');
+      expect(enSupervisor.status).toBe(409);
+      expect(enSupervisor.body.Message).toContain('EN_REVISION_SUPERVISOR');
       expect(crud.escrituras()).toEqual([]);
     });
 
@@ -305,13 +309,16 @@ describe('Amparos de pólizas bloqueadas por el estado del acta (#447, e2e con n
         nuevo(P_POR_REGISTRAR),
         nuevo(null),
         nuevo(P_EN_REVISION_JEFE),
-        nuevo(P_APROBADA),
+        nuevo(P_EN_REVISION_SUPERVISOR),
       ]);
 
       expect(res.status).toBe(409);
       expect(res.body.Data.polizas_bloqueadas).toEqual([
         { poliza_id: P_EN_REVISION_JEFE, estado: 'EN_REVISION_JEFE' },
-        { poliza_id: P_APROBADA, estado: 'ACTA_APROBADA_SUPERVISOR' },
+        {
+          poliza_id: P_EN_REVISION_SUPERVISOR,
+          estado: 'EN_REVISION_SUPERVISOR',
+        },
       ]);
       expect(crud.escrituras()).toEqual([]);
     });

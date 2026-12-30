@@ -269,27 +269,17 @@ describe('EstadosPolizaService (#447)', () => {
         ['ACTA_APROBADA_JEFE', JEFE],
         ['EN_REVISION_SUPERVISOR', JEFE],
       ]);
-      expect(await acciones(id, 'supervisor')).toEqual(['aprobar', 'rechazar']);
+      expect(await acciones(id, 'supervisor')).toEqual(['rechazar']);
       expect(await acciones(id, 'supervisor-2')).toEqual([]);
       expect(await acciones(id, 'jefe')).toEqual([]);
+      expect(await acciones(id, 'abogado')).toEqual([]);
 
-      const final = await evento(
-        id,
-        { evento: 'aprobar', ...supervisor },
-        'supervisor',
+      const sinAprobacion = await rechazo(
+        evento(id, { evento: 'aprobar', ...supervisor }, 'supervisor'),
+        409,
       );
-      expect(final.Data).toMatchObject({
-        estado: {
-          codigo: 'ACTA_APROBADA_SUPERVISOR',
-          usuario_id: 9,
-          usuario_rol: ROL_SUPERVISOR_PRUEBA,
-        },
-        acta: null,
-      });
+      expect(sinAprobacion.Message).toContain('EN_REVISION_SUPERVISOR');
       expect(actasActivas(id)).toEqual([170502]);
-      for (const token of ['abogado', 'jefe', 'supervisor']) {
-        expect(await acciones(id, token)).toEqual([]);
-      }
       await rechazo(actualizar(id), 409);
       expect(crud.polizas.get(id).fecha_aprobacion).toBe('2026-12-20');
     });
@@ -471,8 +461,12 @@ describe('EstadosPolizaService (#447)', () => {
   });
 
   describe('supervisor principal', () => {
-    const aprobarSupervisor = (id: number, token = 'supervisor') =>
-      evento(id, { evento: 'aprobar', ...supervisor }, token);
+    const rechazarSupervisor = (id: number, token = 'supervisor') =>
+      evento(
+        id,
+        { evento: 'rechazar', motivo: 'Falta un amparo', ...supervisor },
+        token,
+      );
 
     it('el principal rechaza con motivo; el abogado corrige y la póliza vuelve a pasar por el jefe', async () => {
       const id = await hastaSupervisor();
@@ -484,7 +478,6 @@ describe('EstadosPolizaService (#447)', () => {
       });
       await reenviar(id, 5);
       await aprobarJefe(id, 6);
-      await aprobarSupervisor(id);
       expect(await codigos(id)).toEqual([
         'POR_REGISTRAR_ACTA',
         'ACTA_REGISTRADA',
@@ -495,14 +488,13 @@ describe('EstadosPolizaService (#447)', () => {
         'EN_REVISION_JEFE',
         'ACTA_APROBADA_JEFE',
         'EN_REVISION_SUPERVISOR',
-        'ACTA_APROBADA_SUPERVISOR',
       ]);
       expect(actasActivas(id)).toEqual([170506]);
     });
 
     it('el segundo supervisor del contrato no es el principal: 403 y sin acciones', async () => {
       const id = await hastaSupervisor();
-      const r = await rechazo(aprobarSupervisor(id, 'supervisor-2'), 403);
+      const r = await rechazo(rechazarSupervisor(id, 'supervisor-2'), 403);
       expect(r.Message).toContain('supervisor principal');
       await rechazo(rechazar(id, supervisor, 'supervisor-2'), 403);
       expect(await acciones(id, 'supervisor-2')).toEqual([]);
@@ -513,15 +505,13 @@ describe('EstadosPolizaService (#447)', () => {
 
     it('se compara con el documento del token, no con el cuerpo', async () => {
       const id = await hastaSupervisor();
-      await rechazo(
-        evento(id, { evento: 'aprobar', ...supervisor }, 'supervisor-2'),
-        403,
-      );
+      await rechazo(rechazarSupervisor(id, 'supervisor-2'), 403);
       await rechazo(
         evento(
           id,
           {
-            evento: 'aprobar',
+            evento: 'rechazar',
+            motivo: 'Falta un amparo',
             ...supervisor,
             documento_supervisor: DOC_PRINCIPAL,
           } as any,
@@ -534,9 +524,9 @@ describe('EstadosPolizaService (#447)', () => {
     it('si el primero se desactivó, el principal es el siguiente activo de menor id', async () => {
       crud.supervisores[0].activo = false;
       const id = await hastaSupervisor();
-      await rechazo(aprobarSupervisor(id, 'supervisor'), 403);
+      await rechazo(rechazarSupervisor(id, 'supervisor'), 403);
       await expect(
-        aprobarSupervisor(id, 'supervisor-2'),
+        rechazarSupervisor(id, 'supervisor-2'),
       ).resolves.toMatchObject({
         Status: 201,
       });
@@ -545,40 +535,40 @@ describe('EstadosPolizaService (#447)', () => {
     it('el menor id manda aunque el CRUD los devuelva en otro orden', async () => {
       crud.supervisores.reverse();
       const id = await hastaSupervisor();
-      await rechazo(aprobarSupervisor(id, 'supervisor-2'), 403);
-      await aprobarSupervisor(id, 'supervisor');
+      await rechazo(rechazarSupervisor(id, 'supervisor-2'), 403);
+      await rechazarSupervisor(id, 'supervisor');
     });
 
     it('422 si el contrato no tiene supervisor activo o el principal no tiene documento', async () => {
       const id = await hastaSupervisor();
       crud.supervisores.forEach((s) => (s.activo = false));
-      const r = await rechazo(aprobarSupervisor(id), 422);
+      const r = await rechazo(rechazarSupervisor(id), 422);
       expect(r.Message).toContain('no tiene un supervisor activo');
       const { Data } = await consultar(id, 'supervisor');
       expect(Data.acciones).toEqual([]);
       expect(Data.aviso).toContain('no tiene un supervisor activo');
 
       crud.conSupervisor(CONTRATO, null);
-      const sinDoc = await rechazo(aprobarSupervisor(id), 422);
+      const sinDoc = await rechazo(rechazarSupervisor(id), 422);
       expect(sinDoc.Message).toContain('no tiene documento');
     });
 
     it('403 si autenticacion_mid no devuelve documento para el token', async () => {
       const id = await hastaSupervisor();
-      await rechazo(aprobarSupervisor(id, 'supervisor-sin-documento'), 403);
+      await rechazo(rechazarSupervisor(id, 'supervisor-sin-documento'), 403);
     });
 
     it('502 si falla el CRUD de supervisores o autenticacion_mid; la consulta avisa sin fallar', async () => {
       const id = await hastaSupervisor();
       crud.fallar({ metodo: 'get', recurso: 'supervisores', veces: 1 });
-      await rechazo(aprobarSupervisor(id), 502);
+      await rechazo(rechazarSupervisor(id), 502);
       crud.fallar({ metodo: 'get', recurso: 'supervisores', veces: 1 });
       const { Data } = await consultar(id, 'supervisor');
       expect(Data).toMatchObject({ acciones: [] });
       expect(Data.aviso).toContain('supervisores');
 
       authMidFalla = true;
-      const r = await rechazo(aprobarSupervisor(id), 502);
+      const r = await rechazo(rechazarSupervisor(id), 502);
       expect(r.Message).toContain('autenticacion_mid');
       expect((await consultar(id)).Data.estado.codigo).toBe(
         'EN_REVISION_SUPERVISOR',
@@ -587,14 +577,8 @@ describe('EstadosPolizaService (#447)', () => {
 
     it('el rol del supervisor debe estar en el token', async () => {
       const id = await hastaSupervisor();
-      await rechazo(
-        evento(id, { evento: 'aprobar', ...supervisor }, 'jefe'),
-        403,
-      );
-      await rechazo(
-        evento(id, { evento: 'aprobar', ...abogado }, 'abogado'),
-        403,
-      );
+      await rechazo(rechazarSupervisor(id, 'jefe'), 403);
+      await rechazo(rechazar(id, abogado, 'abogado'), 403);
     });
 
     it('sin POLIZA_ROL_SUPERVISOR su paso está deshabilitado: 403, sin acciones, y el resto llega a EN_REVISION_SUPERVISOR', async () => {
@@ -603,11 +587,11 @@ describe('EstadosPolizaService (#447)', () => {
       expect((await consultar(id)).Data.estado.codigo).toBe(
         'EN_REVISION_SUPERVISOR',
       );
-      const r = await rechazo(aprobarSupervisor(id), 403);
+      const r = await rechazo(rechazarSupervisor(id), 403);
       expect(r).toEqual({
         Success: false,
         Status: 403,
-        Message: 'La aprobación del supervisor aún no está habilitada',
+        Message: 'La revisión del supervisor aún no está habilitada',
         Data: null,
       });
       await rechazo(rechazar(id, supervisor, 'supervisor'), 403);
@@ -631,20 +615,25 @@ describe('EstadosPolizaService (#447)', () => {
       await rechazo(
         evento(
           id,
-          { evento: 'aprobar', ...supervisor, documento: acta(5) },
+          {
+            evento: 'rechazar',
+            motivo: 'Falta un amparo',
+            ...supervisor,
+            documento: acta(5),
+          },
           'supervisor',
         ),
         400,
       );
-      await aprobarSupervisor(id);
-      await rechazo(aprobarSupervisor(id), 409);
+      await rechazarSupervisor(id);
+      await rechazo(rechazarSupervisor(id), 409);
       await rechazo(rechazar(id, supervisor, 'supervisor'), 409);
     });
 
     it('502 si falla el estado del supervisor, sin cambiar la póliza', async () => {
       const id = await hastaSupervisor();
       crud.fallar({ metodo: 'post', recurso: 'estados-poliza', veces: 1 });
-      await rechazo(aprobarSupervisor(id), 502);
+      await rechazo(rechazarSupervisor(id), 502);
       expect((await consultar(id)).Data.estado.codigo).toBe(
         'EN_REVISION_SUPERVISOR',
       );

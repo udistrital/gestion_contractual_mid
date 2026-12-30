@@ -265,11 +265,6 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
         201,
       );
       await paso(consultar(id, 'supervisor'), 'supervisor', 200);
-      await paso(
-        evento(id, { evento: 'aprobar', ...supervisor }, 'supervisor'),
-        'supervisor',
-        201,
-      );
 
       expect([...recursos].sort()).toEqual(
         expect.arrayContaining([
@@ -281,7 +276,7 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
           'supervisores',
         ]),
       );
-      expect(estadosDe(id).slice(-1)[0]).toBe(E.ACTA_APROBADA_SUPERVISOR);
+      expect(estadosDe(id).slice(-1)[0]).toBe(E.EN_REVISION_SUPERVISOR);
     });
 
     it('amparos: la lectura del guard y la escritura llevan el token', async () => {
@@ -437,11 +432,15 @@ describe('Póliza: reenvío del token y 401 del CRUD (#447 con #439, e2e con noc
       expect(crud.polizas.get(id).numero_poliza).toBe('P-1');
     });
 
-    it('aprobación del supervisor: 401 al leer los supervisores', async () => {
+    it('rechazo del supervisor: 401 al leer los supervisores', async () => {
       const id = await polizaEn('EN_REVISION_SUPERVISOR');
       crud.fallar({ metodo: 'get', recurso: 'supervisores', status: 401 });
       const { respuesta } = await llamar(
-        evento(id, { evento: 'aprobar', ...supervisor }, 'supervisor'),
+        evento(
+          id,
+          { evento: 'rechazar', motivo: 'Falta un amparo', ...supervisor },
+          'supervisor',
+        ),
       );
       expect(respuesta.status).toBe(401);
       expect(respuesta.body).toEqual(MID_401);
