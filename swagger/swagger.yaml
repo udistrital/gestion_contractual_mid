@@ -872,11 +872,11 @@ paths:
       description: >-
         Valida el token, que usuario_rol sea del usuario y edite pólizas en la
         unidad ejecutora del contrato, y que esa unidad esté autorizada. En
-        Rectoría solo se edita en POR_REGISTRAR_ACTA, ACTA_REGISTRADA o RECHAZADA
-        (409 en los demás); una póliza sin estados se toma como
+        Rectoría solo se edita en POR_REGISTRAR_ACTA, ACTA_REGISTRADA o
+        RECHAZADA (409 en los demás); una póliza sin estados se toma como
         POR_REGISTRAR_ACTA si el contrato está en MINUTA_APROBADA. Editar en
-        ACTA_REGISTRADA devuelve la póliza a POR_REGISTRAR_ACTA y desactiva el acta
-        (responde acta_desactualizada true; exige usuario_id): primero el
+        ACTA_REGISTRADA devuelve la póliza a POR_REGISTRAR_ACTA y desactiva el
+        acta (responde acta_desactualizada true; exige usuario_id): primero el
         estado, luego la póliza y al final el acta, y si falla la póliza se
         desactiva el estado nuevo. En IDEXUD, sin estados. No permite cambiar el
         contrato.
@@ -1583,7 +1583,8 @@ components:
             Acta firmada. Obligatorio en registrar-acta (firma del abogado), en
             enviar-a-jefe desde RECHAZADA (acta corregida y firmada) y en
             aprobar del jefe (firmas del abogado y del jefe); no se envía en
-            enviar-a-jefe desde ACTA_REGISTRADA, rechazar ni aprobar del supervisor
+            enviar-a-jefe desde ACTA_REGISTRADA, rechazar ni aprobar del
+            supervisor
           allOf:
             - $ref: '#/components/schemas/DocumentoActaPolizaDto'
       required:
