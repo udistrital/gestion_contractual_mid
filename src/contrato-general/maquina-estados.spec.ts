@@ -21,8 +21,8 @@ const {
 } = environment;
 
 describe('maquina-estados del MID (copia de la tabla del MF)', () => {
-  it('tiene el flujo de Rectoría (17 filas) e IDEXUD (19 filas) y ninguna otra unidad', () => {
-    expect(TRANSICIONES[UE.RECTORIA]).toHaveLength(17);
+  it('tiene el flujo de Rectoría (18 filas) e IDEXUD (19 filas) y ninguna otra unidad', () => {
+    expect(TRANSICIONES[UE.RECTORIA]).toHaveLength(18);
     expect(TRANSICIONES[UE.IDEXUD]).toHaveLength(19);
     expect(Object.keys(TRANSICIONES).map(Number).sort()).toEqual(
       [UE.RECTORIA, UE.IDEXUD].sort(),
@@ -460,6 +460,111 @@ describe('Rectoría con los ids de Parámetros: sin aprobación del jefe y tomar
           historial,
         ),
       ).toEqual({ permitido: false, motivo: 'estado' });
+    });
+
+    it('#456: jefe y abogado pueden rechazar en Rectoría antes de la firma del ordenador', () => {
+      const estadosPermitidos = [
+        EI.EN_REVISION_JEFE,
+        EI.APROBADO_JEFE,
+        ID_SIN_APROBACION,
+        ID_CONTRAPARTES,
+        EI.EN_FIRMA_ORDENADOR,
+        EI.EN_FIRMA_CONTRATISTA,
+        EI.FIRMADO_CONTRATISTA,
+      ];
+      for (const estado of estadosPermitidos) {
+        const historial =
+          estado === EI.FIRMADO_CONTRATISTA
+            ? [ID_CONTRAPARTES, EI.EN_FIRMA_CONTRATISTA, EI.FIRMADO_CONTRATISTA]
+            : [ID_CONTRAPARTES, estado];
+        for (const rol of [ROLES.JEFE_RECTORIA, ROLES.ABOGADO_RECTORIA]) {
+          expect(
+            validar(
+              UE.RECTORIA,
+              estado,
+              EI.RECHAZADO,
+              EG.POR_SUSCRIBIR,
+              rol,
+              historial,
+            ),
+          ).toMatchObject({
+            permitido: true,
+            transicion: { evento: 'rechazar', destino: EI.RECHAZADO },
+          });
+        }
+      }
+    });
+
+    it('#456: bloquea rechazo de jefe y abogado tras la firma del ordenador y lo rehabilita tras un rechazo', () => {
+      const trasFirmaOrdenador = [
+        ID_CONTRAPARTES,
+        EI.EN_FIRMA_ORDENADOR,
+        EI.FIRMADO_ORDENADOR,
+      ];
+      for (const rol of [ROLES.JEFE_RECTORIA, ROLES.ABOGADO_RECTORIA]) {
+        expect(
+          validar(
+            UE.RECTORIA,
+            EI.FIRMADO_ORDENADOR,
+            EI.RECHAZADO,
+            EG.POR_SUSCRIBIR,
+            rol,
+            trasFirmaOrdenador,
+          ),
+        ).toEqual({ permitido: false, motivo: 'estado' });
+        expect(
+          validar(
+            UE.RECTORIA,
+            ID_MINUTA_APROBADA,
+            EI.RECHAZADO,
+            EG.POR_SUSCRIBIR,
+            rol,
+            [...trasFirmaOrdenador, EI.EN_FIRMA_CONTRATISTA, EI.FIRMADO_CONTRATISTA, ID_MINUTA_APROBADA],
+          ),
+        ).toEqual({ permitido: false, motivo: 'estado' });
+        // EN_FIRMA_CONTRATISTA cuando el ordenador ya firmó en esta ronda -> motivo 'rol' (el contratista sí puede rechazar).
+        expect(
+          validar(
+            UE.RECTORIA,
+            EI.EN_FIRMA_CONTRATISTA,
+            EI.RECHAZADO,
+            EG.POR_SUSCRIBIR,
+            rol,
+            [...trasFirmaOrdenador, EI.EN_FIRMA_CONTRATISTA],
+          ),
+        ).toEqual({ permitido: false, motivo: 'rol' });
+      }
+      // El contratista conserva su derecho a rechazar mientras esté en EN_FIRMA_CONTRATISTA.
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.EN_FIRMA_CONTRATISTA,
+          EI.RECHAZADO,
+          EG.POR_SUSCRIBIR,
+          ROLES.PROVEEDOR,
+          [...trasFirmaOrdenador, EI.EN_FIRMA_CONTRATISTA],
+        ),
+      ).toMatchObject({ permitido: true });
+      // Tras un RECHAZADO se abre una nueva ronda de firmas y vuelve a permitirse el rechazo.
+      const nuevaRonda = [
+        ...trasFirmaOrdenador,
+        EI.EN_FIRMA_CONTRATISTA,
+        EI.RECHAZADO,
+        EI.EN_REVISION_JEFE,
+        EI.APROBADO_JEFE,
+        ID_CONTRAPARTES,
+        EI.EN_FIRMA_CONTRATISTA,
+      ];
+      expect(
+        validar(
+          UE.RECTORIA,
+          EI.EN_FIRMA_CONTRATISTA,
+          EI.RECHAZADO,
+          EG.POR_SUSCRIBIR,
+          ROLES.JEFE_RECTORIA,
+          nuevaRonda,
+        ),
+      ).toMatchObject({ permitido: true });
     });
   });
 
