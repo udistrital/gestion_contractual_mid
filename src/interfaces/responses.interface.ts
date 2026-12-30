@@ -1,3 +1,9 @@
+export interface ConteoEstados {
+  total: number;
+  // Contratos por id del estado general actual.
+  estados: Record<string, number>;
+}
+
 export interface ResponseMetadata {
   total: number;
   limit: number;
@@ -6,6 +12,8 @@ export interface ResponseMetadata {
   totalPages: number;
   hasNextPage: boolean;
   hasPreviousPage: boolean;
+  // Solo en la consulta de contratos del ordenador.
+  conteo_estados?: ConteoEstados;
 }
 
 export interface PaginatedResponse<T> {

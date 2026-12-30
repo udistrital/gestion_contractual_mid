@@ -18,6 +18,10 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ContratoGeneralService } from './contrato-general.service';
+import {
+  AlcanceOrdenadorService,
+  ROL_ORDENADOR,
+} from './alcance-ordenador.service';
 import { AutorizacionUnidadService } from './autorizacion-unidad.service';
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
 import {
@@ -47,6 +51,7 @@ export class ContratoGeneralController {
 
   constructor(
     private readonly contratoGeneralService: ContratoGeneralService,
+    private readonly alcanceOrdenadorService: AlcanceOrdenadorService,
     @Optional()
     private readonly autorizacionUnidadService?: AutorizacionUnidadService,
   ) {}
@@ -336,14 +341,29 @@ export class ContratoGeneralController {
     description:
       'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
   })
+  @ApiResponse({
+    status: 403,
+    description: 'No se identificó el tercero del ordenador',
+  })
+  @ApiResponse({
+    status: 502,
+    description: 'No fue posible consultar los roles o el tercero del usuario',
+  })
   async consultarContratos(
     @Query(new ValidationPipe({ transform: true }))
     queryParams: BaseQueryParamsDto,
     @Query('ids', new DefaultValuePipe(false), new ParseBoolPipe())
     ids?: boolean,
+    @Headers('authorization') authorization?: string,
   ): Promise<StandardResponse<any[]>> {
     try {
-      const result = await this.contratoGeneralService.getAll(queryParams, ids);
+      const terceroOrdenadorId =
+        await this.alcanceOrdenadorService.resolverTercero(authorization);
+      const result = await this.contratoGeneralService.getAll(
+        queryParams,
+        ids,
+        terceroOrdenadorId,
+      );
 
       return {
         Success: true,
@@ -515,7 +535,8 @@ export class ContratoGeneralController {
   })
   @ApiResponse({
     status: 403,
-    description: 'usuario_rol no está autorizado para esa transición (máquina de estados)',
+    description:
+      'usuario_rol no está autorizado para esa transición (máquina de estados) o el usuario no es el ordenador asignado al contrato',
   })
   @ApiResponse({ status: 404, description: 'Contrato no encontrado' })
   @ApiResponse({
@@ -553,8 +574,10 @@ export class ContratoGeneralController {
       }
 
       // El rol del cuerpo debe ser uno de los roles del usuario según su token.
-      const roles =
-        await this.autorizacionUnidadService.obtenerRolesUsuario(authorization);
+      const { roles, documento } =
+        await this.autorizacionUnidadService.obtenerIdentidadUsuario(
+          authorization,
+        );
       if (!roles.includes(body.usuario_rol)) {
         throw new HttpException(
           {
@@ -564,6 +587,14 @@ export class ContratoGeneralController {
             Data: null,
           },
           HttpStatus.FORBIDDEN,
+        );
+      }
+
+      // El ordenador solo firma o rechaza los contratos que lo tienen asignado.
+      if (body.usuario_rol === ROL_ORDENADOR) {
+        await this.alcanceOrdenadorService.validarOrdenadorDelContrato(
+          contratoId,
+          documento,
         );
       }
 
@@ -614,13 +645,26 @@ export class ContratoGeneralController {
     description:
       'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
   })
+  @ApiResponse({
+    status: 403,
+    description: 'No se identificó el tercero del ordenador',
+  })
+  @ApiResponse({
+    status: 502,
+    description: 'No fue posible consultar los roles o el tercero del usuario',
+  })
   async consultarContratosIdSeparados(
     @Query(new ValidationPipe({ transform: true }))
     queryParams: BaseQueryParamsDto,
+    @Headers('authorization') authorization?: string,
   ): Promise<StandardResponse<any[]>> {
     try {
-      const result =
-        await this.contratoGeneralService.getAllWithIds(queryParams);
+      const terceroOrdenadorId =
+        await this.alcanceOrdenadorService.resolverTercero(authorization);
+      const result = await this.contratoGeneralService.getAllWithIds(
+        queryParams,
+        terceroOrdenadorId,
+      );
 
       return {
         Success: true,
