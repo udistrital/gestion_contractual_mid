@@ -43,6 +43,17 @@ import {
 // Tipo de parámetro de las vigencias: el Nombre de cada parámetro es el año.
 const TIPO_PARAMETRO_VIGENCIA = environment.TIPOS_PARAMETRO.VIGENCIA;
 
+const ZONA_HORARIA_FECHAS = 'America/Bogota';
+
+// YYYY-MM-DD del día en curso en la zona horaria indicada.
+const fechaDelDia = (zona: string, ahora: Date = new Date()): string =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: zona,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(ahora);
+
 // Campos con los que el MF filtra la consulta de contratos y su nombre en
 // contrato_general del CRUD. Los demás se envían tal cual (id,
 // unidad_ejecutora_id...). vigencia y fechaCreacion se traducen aparte;
@@ -1092,7 +1103,8 @@ export class ContratoGeneralService {
 
   // Registra un estado del contrato. Al pasar a SUSCRITO, si el contrato no tiene
   // número, lo calcula y lo guarda antes del estado: un reintento tras una falla
-  // a mitad encuentra el número y no genera otro.
+  // a mitad encuentra el número y no genera otro. Al entrar a SUSCRITO desde otro
+  // estado general guarda también fecha_suscripcion, en el mismo PUT que el número.
   async registrarEstado(id: number, cambio: RegistrarEstadoContratoDto) {
     const contrato = await this.leerContratoCrud(id);
     const unidad = Number(contrato.unidad_ejecutora_id);
@@ -1117,12 +1129,22 @@ export class ContratoGeneralService {
     // máquina de estados de la unidad ejecutora del contrato (#428).
     this.validarTransicion(contrato, cambio, actual, historial);
     let numeroContrato: string | null = contrato.numero_contrato || null;
+    const suscrito = environment.ESTADOS_GENERALES.SUSCRITO;
+    const fecha =
+      cambio.estado_parametro_id === suscrito &&
+      Number(registroActual?.estado_parametro_id) !== suscrito
+        ? { fecha_suscripcion: `${fechaDelDia(ZONA_HORARIA_FECHAS)}T00:00:00Z` }
+        : {};
 
-    if (
-      cambio.estado_parametro_id === environment.ESTADOS_GENERALES.SUSCRITO &&
-      !numeroContrato
-    ) {
-      numeroContrato = await this.asignarNumero(contrato);
+    if (cambio.estado_parametro_id === suscrito && !numeroContrato) {
+      numeroContrato = await this.asignarNumero(contrato, fecha);
+    } else if ('fecha_suscripcion' in fecha) {
+      await this.escribirCrud(() =>
+        this.gestionContractualCrud.put(
+          `${RECURSOS_CRUD.contratoGeneral}/${id}`,
+          fecha,
+        ),
+      );
     }
 
     const data = await this.escribirCrud(() =>
@@ -1391,8 +1413,11 @@ export class ContratoGeneralService {
   }
 
   // Si el número choca con otro (409 de la restricción única), recalcula y
-  // reintenta una sola vez con el siguiente disponible.
-  private async asignarNumero(contrato: any): Promise<string> {
+  // reintenta una sola vez con el siguiente disponible. `adicionales` va en el mismo PUT.
+  private async asignarNumero(
+    contrato: any,
+    adicionales: Record<string, unknown> = {},
+  ): Promise<string> {
     const unidad = Number(contrato.unidad_ejecutora_id);
     const vigenciaId = Number(contrato.vigencia_id);
     if (!Number.isInteger(vigenciaId) || vigenciaId <= 0) {
@@ -1416,7 +1441,7 @@ export class ContratoGeneralService {
         await this.escribirCrud(() =>
           this.gestionContractualCrud.put(
             `${RECURSOS_CRUD.contratoGeneral}/${contrato.id}`,
-            { numero_contrato: numero },
+            { numero_contrato: numero, ...adicionales },
           ),
         );
         return numero;

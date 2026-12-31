@@ -3,11 +3,13 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PolizasController } from './polizas.controller';
 import { AmparosPolizasController } from './amparos-polizas.controller';
 import { PolizasService } from './polizas.service';
+import { EstadosPolizaService } from './estados-poliza.service';
 
 describe('Controladores de pólizas', () => {
   let polizasController: PolizasController;
   let amparosController: AmparosPolizasController;
   let service: jest.Mocked<PolizasService>;
+  let estados: jest.Mocked<EstadosPolizaService>;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -23,12 +25,20 @@ describe('Controladores de pólizas', () => {
             eliminar: jest.fn(),
           },
         },
+        {
+          provide: EstadosPolizaService,
+          useValue: {
+            crearPoliza: jest.fn(),
+            actualizarPoliza: jest.fn(),
+          },
+        },
       ],
     }).compile();
 
     polizasController = module.get(PolizasController);
     amparosController = module.get(AmparosPolizasController);
     service = module.get(PolizasService);
+    estados = module.get(EstadosPolizaService);
   });
 
   it('GET /polizas reenvía params a la ruta polizas', async () => {
@@ -41,21 +51,52 @@ describe('Controladores de pólizas', () => {
     expect(resultado).toBe(body);
   });
 
-  it('POST /polizas devuelve el body del CRUD', async () => {
-    service.crear.mockResolvedValue({ status: 201, body: { Data: { id: 1 } } });
+  it('POST /polizas registra la póliza con el flujo de estados (#447)', async () => {
+    estados.crearPoliza.mockResolvedValue({
+      Success: true,
+      Status: 201,
+      Message: 'Póliza registrada',
+      Data: { id: 1 },
+    });
 
-    const resultado = await polizasController.crear({ a: 1 });
+    const resultado = await polizasController.crear({ a: 1 }, 'Bearer t');
 
-    expect(service.crear).toHaveBeenCalledWith('polizas', { a: 1 });
-    expect(resultado).toEqual({ Data: { id: 1 } });
+    expect(estados.crearPoliza).toHaveBeenCalledWith({ a: 1 }, 'Bearer t');
+    expect(resultado.Data).toEqual({ id: 1 });
   });
 
-  it('PUT /polizas/:id usa la ruta polizas', async () => {
-    service.actualizar.mockResolvedValue({ status: 200, body: {} });
+  it('PUT /polizas/:id valida con el flujo de estados (#447)', async () => {
+    estados.actualizarPoliza.mockResolvedValue({
+      Success: true,
+      Status: 200,
+      Message: 'Póliza actualizada',
+      Data: {},
+    });
 
-    await polizasController.actualizar(7, { b: 2 });
+    await polizasController.actualizar(7, { b: 2 }, 'Bearer t');
 
-    expect(service.actualizar).toHaveBeenCalledWith('polizas', 7, { b: 2 });
+    expect(estados.actualizarPoliza).toHaveBeenCalledWith(
+      7,
+      { b: 2 },
+      'Bearer t',
+    );
+  });
+
+  it('POST y PUT /polizas relanzan HttpException y envuelven otros errores en 500', async () => {
+    estados.crearPoliza.mockRejectedValue(
+      new HttpException({ Message: 'no' }, 409),
+    );
+    estados.actualizarPoliza.mockRejectedValue(new Error('boom'));
+
+    await expect(polizasController.crear({}, 'Bearer t')).rejects.toMatchObject(
+      { status: 409 },
+    );
+    await expect(
+      polizasController.actualizar(1, {}, 'Bearer t'),
+    ).rejects.toMatchObject({
+      status: 500,
+      response: { Success: false, Status: 500, Data: null },
+    });
   });
 
   it('POST /amparos-polizas devuelve el body de creación parcial', async () => {
