@@ -5,7 +5,7 @@ import request from 'supertest';
 import { AppModule } from './../src/app.module';
 
 // El jefe consulta los contratos de su unidad, el abogado los que creó y el proveedor los de su
-// documento. AppModule real y servicios externos simulados con nock; el CRUD simulado aplica el query.
+// documento enviados a firma. AppModule real y servicios externos simulados con nock; el CRUD simulado aplica el query.
 const CRUD = 'http://crud.test';
 const ENTORNO = {
   GESTION_CONTRACTUAL_CRUD_SERVICE: CRUD,
@@ -20,7 +20,7 @@ const ENTORNO = {
 };
 
 // Tercero 99 y documento 123: el usuario. El 6 no tiene creador guardado.
-const CONTRATOS = [
+const CONTRATOS: any[] = [
   { id: 1, unidad: 6818, creador: 99, documento: '555' },
   { id: 2, unidad: 6819, creador: 99, documento: '555' },
   { id: 3, unidad: 6818, creador: 50, documento: '123' },
@@ -28,6 +28,15 @@ const CONTRATOS = [
   { id: 5, unidad: 6819, creador: 99, documento: '123' },
   { id: 6, unidad: 6818, creador: null, documento: '555' },
 ];
+
+// Contratos del proveedor aún sin número: en IDEXUD se asigna cuando él firma.
+const SIN_NUMERO = [
+  { id: 7, unidad: 6818, interno: 6799, rol: 'ABOGADO_CONTRATACION_RECTOR' },
+  { id: 8, unidad: 6819, interno: 6802, rol: 'SUPERVISOR' },
+  { id: 9, unidad: 6819, interno: 6803, rol: 'PROVEEDOR' },
+  { id: 10, unidad: 6819, interno: 6803, rol: 'SUPERVISOR' },
+  { id: 11, unidad: 6819, interno: 6799, rol: 'ABOGADO_CONTRATACION_IDEXUD' },
+].map((c) => ({ ...c, creador: 50, documento: '123', sinNumero: true }));
 
 const JEFE_R = 'JEFE_CONTRATACION_RECTOR';
 const JEFE_I = 'JEFE_CONTRATACION_IDEXUD';
@@ -37,6 +46,7 @@ const ABOGADO_I = 'ABOGADO_CONTRATACION_IDEXUD';
 describe('consulta de contratos por rol (e2e con nock)', () => {
   let app: INestApplication;
   let consultas: number;
+  let contratos: any[];
   const entornoPrevio = { ...process.env };
 
   beforeAll(async () => {
@@ -52,6 +62,7 @@ describe('consulta de contratos por rol (e2e con nock)', () => {
 
   beforeEach(() => {
     consultas = 0;
+    contratos = CONTRATOS;
     nock('http://parametros.test')
       .persist()
       .get(/.*/)
@@ -78,11 +89,14 @@ describe('consulta de contratos por rol (e2e con nock)', () => {
         );
         const cumple = (campo: string, valor: unknown) =>
           q[campo] === undefined || q[campo] === String(valor);
-        const lista = CONTRATOS.filter(
+        const lista = contratos.filter(
           (c) =>
             cumple('unidad_ejecutora_id', c.unidad) &&
             cumple('usuario_id', c.creador) &&
             cumple('proveedor_numero_documento', c.documento) &&
+            cumple('numero_contrato__isnull', Boolean(c.sinNumero)) &&
+            cumple('estados.estado_interno_parametro_id', c.interno) &&
+            cumple('estados.usuario_rol', c.rol) &&
             cumple('id', c.id),
         );
         const limit = Number(params.get('limit'));
@@ -183,6 +197,27 @@ describe('consulta de contratos por rol (e2e con nock)', () => {
     sesion(roles, '123');
     const respuesta = await consultar({ queryFilter }).expect(200);
     expect(ids(respuesta)).toEqual(esperados);
+  });
+
+  it('el proveedor ve los enviados a firma y los que rechazó; no los borradores ni los que rechazó otro', async () => {
+    contratos = [...CONTRATOS, ...SIN_NUMERO];
+    sesion(['PROVEEDOR'], '123');
+    const respuesta = await consultar().expect(200);
+    expect(ids(respuesta)).toEqual([8, 9, 3, 5]);
+    expect(respuesta.body.Metadata.total).toBe(4);
+  });
+
+  it('el proveedor no puede pedir los que no se le han enviado a firma', async () => {
+    contratos = [...CONTRATOS, ...SIN_NUMERO];
+    for (const queryFilter of [
+      '"id":"7"',
+      '"id":"7,numero_contrato__isnull:true"',
+      '"id":"11","numero_contrato__isnull":true',
+    ]) {
+      sesion(['PROVEEDOR'], '123');
+      const respuesta = await consultar({ queryFilter }).expect(200);
+      expect(ids(respuesta)).toEqual([]);
+    }
   });
 
   it.each([ABOGADO_R, 'PROVEEDOR'])(

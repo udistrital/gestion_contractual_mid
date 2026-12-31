@@ -45,7 +45,22 @@ describe('AlcanceOrdenadorService', () => {
   const RECTORIA = { unidad_ejecutora_id: 6818 };
   const IDEXUD = { unidad_ejecutora_id: 6819 };
   const CREADOR = { usuario_id: 99 };
-  const DOCUMENTO = { proveedor_numero_documento: '123' };
+  const EN_IDEXUD = {
+    proveedor_numero_documento: '123',
+    ...IDEXUD,
+    numero_contrato__isnull: true,
+    'estados.actual': true,
+    'estados.activo': true,
+  };
+  const DEL_PROVEEDOR = [
+    { ...EN_IDEXUD, 'estados.estado_interno_parametro_id': 6802 },
+    {
+      ...EN_IDEXUD,
+      'estados.estado_interno_parametro_id': 6803,
+      'estados.usuario_rol': 'PROVEEDOR',
+    },
+    { proveedor_numero_documento: '123', numero_contrato__isnull: false },
+  ];
 
   it.each([
     [[JEFE_R], [RECTORIA]],
@@ -56,8 +71,8 @@ describe('AlcanceOrdenadorService', () => {
     [[JEFE_R, ABOGADO_R], [RECTORIA]],
     [[JEFE_R, ABOGADO_I], [RECTORIA, { ...IDEXUD, ...CREADOR }]],
     [[JEFE_I, ABOGADO_R], [IDEXUD, { ...RECTORIA, ...CREADOR }]],
-    [['PROVEEDOR'], [DOCUMENTO]],
-    [['CONTRATISTA'], [DOCUMENTO]],
+    [['PROVEEDOR'], DEL_PROVEEDOR],
+    [['CONTRATISTA'], DEL_PROVEEDOR],
     [['PROVEEDOR', ABOGADO_R], [CREADOR]],
     [['SUPERVISOR'], []],
     [['SUPERVISOR', 'PROVEEDOR'], []],
