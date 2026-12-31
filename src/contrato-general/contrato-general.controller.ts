@@ -20,7 +20,9 @@ import type { Request } from 'express';
 import { ContratoGeneralService } from './contrato-general.service';
 import {
   AlcanceOrdenadorService,
+  esEnvioDelAbogado,
   ROL_ORDENADOR,
+  ROL_PROVEEDOR,
 } from './alcance-ordenador.service';
 import { AutorizacionUnidadService } from './autorizacion-unidad.service';
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
@@ -343,7 +345,8 @@ export class ContratoGeneralController {
   })
   @ApiResponse({
     status: 403,
-    description: 'No se identificó el tercero del ordenador',
+    description:
+      'No se identificó el tercero (ordenador, abogado) o el documento (proveedor) del usuario',
   })
   @ApiResponse({
     status: 502,
@@ -357,12 +360,12 @@ export class ContratoGeneralController {
     @Headers('authorization') authorization?: string,
   ): Promise<StandardResponse<any[]>> {
     try {
-      const terceroOrdenadorId =
-        await this.alcanceOrdenadorService.resolverTercero(authorization);
+      const alcance =
+        await this.alcanceOrdenadorService.resolverAlcance(authorization);
       const result = await this.contratoGeneralService.getAll(
         queryParams,
         ids,
-        terceroOrdenadorId,
+        alcance,
       );
 
       return {
@@ -536,7 +539,7 @@ export class ContratoGeneralController {
   @ApiResponse({
     status: 403,
     description:
-      'usuario_rol no está autorizado para esa transición (máquina de estados) o el usuario no es el ordenador asignado al contrato',
+      'usuario_rol no está autorizado para esa transición (máquina de estados) o el usuario no es el ordenador asignado, el contratista o el abogado que creó el contrato',
   })
   @ApiResponse({ status: 404, description: 'Contrato no encontrado' })
   @ApiResponse({
@@ -598,6 +601,22 @@ export class ContratoGeneralController {
         );
       }
 
+      // El abogado solo envía a revisión los contratos que creó.
+      if (esEnvioDelAbogado(body)) {
+        await this.alcanceOrdenadorService.validarCreadorDelContrato(
+          await this.contratoGeneralService.consultarInfoContrato(contratoId),
+          documento,
+        );
+      }
+
+      // El proveedor solo toma, firma o rechaza los contratos registrados con su documento.
+      if (body.usuario_rol === ROL_PROVEEDOR) {
+        this.alcanceOrdenadorService.validarProveedorDelContrato(
+          await this.contratoGeneralService.consultarInfoContrato(contratoId),
+          documento,
+        );
+      }
+
       const result = await this.contratoGeneralService.registrarEstado(
         contratoId,
         body,
@@ -647,7 +666,8 @@ export class ContratoGeneralController {
   })
   @ApiResponse({
     status: 403,
-    description: 'No se identificó el tercero del ordenador',
+    description:
+      'No se identificó el tercero (ordenador, abogado) o el documento (proveedor) del usuario',
   })
   @ApiResponse({
     status: 502,
@@ -659,11 +679,11 @@ export class ContratoGeneralController {
     @Headers('authorization') authorization?: string,
   ): Promise<StandardResponse<any[]>> {
     try {
-      const terceroOrdenadorId =
-        await this.alcanceOrdenadorService.resolverTercero(authorization);
+      const alcance =
+        await this.alcanceOrdenadorService.resolverAlcance(authorization);
       const result = await this.contratoGeneralService.getAllWithIds(
         queryParams,
-        terceroOrdenadorId,
+        alcance,
       );
 
       return {

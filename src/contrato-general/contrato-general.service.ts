@@ -8,7 +8,10 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { chunk, flatten } from 'lodash';
-import { terceroOrdenadorVigente } from './alcance-ordenador.service';
+import {
+  AlcanceConsulta,
+  terceroOrdenadorVigente,
+} from './alcance-ordenador.service';
 import {
   ConteoEstados,
   PaginatedResponse,
@@ -64,6 +67,8 @@ const CAMPOS_FILTRO_CONTRATO: Record<string, string> = {
   'contratista.numero_documento': 'proveedor_numero_documento',
   'contratista.tipo_persona_id': 'tipo_persona_id',
 };
+
+const SIN_LIMITES: AlcanceConsulta = { terceroOrdenadorId: null, limites: [] };
 
 // Estados que fijan fecha_aprobado: el VoBo del jefe en Rectoría (APROBADO_JEFE) y la
 // firma del jefe en IDEXUD (FIRMADO_JEFE, E16), que es su aprobación.
@@ -427,7 +432,7 @@ export class ContratoGeneralService {
 
   async getAllWithIds(
     queryParams: BaseQueryParamsDto,
-    terceroOrdenadorId: number | null = null,
+    { terceroOrdenadorId, limites }: AlcanceConsulta = SIN_LIMITES,
   ): Promise<PaginatedResponse<any>> {
     try {
       const baseUrl = 'contratos-generales';
@@ -456,12 +461,7 @@ export class ContratoGeneralService {
 
       this.logger.log(`Consultando contratos generales en ${url}`);
 
-      const response = validarRespuestaAutenticada(
-        await this.gestionContractualCrud.get<PaginatedResponse<any>>(baseUrl, {
-          params,
-          reintentos: true,
-        }),
-      );
+      const response = await this.consultarPagina(params, query, limites);
 
       if (!response?.Data) {
         this.logger.warn('Respuesta inválida al consultar contratos generales');
@@ -524,7 +524,7 @@ export class ContratoGeneralService {
   async getAll(
     queryParams: BaseQueryParamsDto,
     ids: boolean = false,
-    terceroOrdenadorId: number | null = null,
+    { terceroOrdenadorId, limites }: AlcanceConsulta = SIN_LIMITES,
   ): Promise<PaginatedResponse<any>> {
     try {
       const baseUrl = 'contratos-generales';
@@ -554,12 +554,7 @@ export class ContratoGeneralService {
 
       this.logger.log(`Consultando contratos generales en ${url}`);
 
-      const response = validarRespuestaAutenticada(
-        await this.gestionContractualCrud.get<PaginatedResponse<any>>(baseUrl, {
-          params,
-          reintentos: true,
-        }),
-      );
+      const response = await this.consultarPagina(params, query, limites);
 
       if (!response?.Data) {
         this.logger.warn('Respuesta inválida al consultar contratos generales');
@@ -636,6 +631,73 @@ export class ContratoGeneralService {
         `Error al consultar contratos generales: ${error.message}`,
       );
     }
+  }
+
+  /**
+   * Página del listado dentro de los límites del usuario. El CRUD solo combina filtros con "y": con
+   * varios límites se consulta cada uno y la página los recorre en orden, como una sola lista.
+   */
+  private async consultarPagina(
+    params: Record<string, any>,
+    filtro: Record<string, unknown>,
+    limites: AlcanceConsulta['limites'],
+  ): Promise<PaginatedResponse<any>> {
+    const consultar = async (propios: Record<string, any>) =>
+      validarRespuestaAutenticada(
+        await this.gestionContractualCrud.get<PaginatedResponse<any>>(
+          RECURSOS_CRUD.contratoGeneral,
+          { params: { ...params, ...propios }, reintentos: true },
+        ),
+      );
+    if (limites.length === 0) return consultar({});
+
+    // El límite va al final: si el queryFilter del cliente repite un campo, el CRUD toma el último
+    // valor. Si el cliente filtra por otro valor va 0: ningún contrato lo tiene y sale vacío.
+    const queryLimitado = (limite: Record<string, string | number>) => {
+      const forzado = Object.fromEntries(
+        Object.entries(limite).map(([campo, valor]) => [
+          campo,
+          String(filtro[campo] || valor) === String(valor) ? valor : 0,
+        ]),
+      );
+      return { query: `${params.query},${aQueryCrud(forzado).query}` };
+    };
+    if (limites.length === 1) return consultar(queryLimitado(limites[0]));
+
+    const limit = Number(params.limit);
+    const offset = Number(params.offset);
+    const Data: any[] = [];
+    let total = 0;
+    for (const limite of limites) {
+      const completa = limit > 0 && Data.length >= limit;
+      const respuesta = await consultar({
+        ...queryLimitado(limite),
+        // Orden fijo: sin él, una fila podría repetirse o faltar entre páginas.
+        sortby: 'id',
+        order: 'asc',
+        // Con la página completa solo falta el total. limit 0 trae todos.
+        limit: completa ? 1 : limit > 0 ? limit - Data.length : 0,
+        offset: completa ? 0 : Math.max(0, offset - total),
+      });
+      if (!respuesta?.Data) return respuesta;
+      if (!completa) Data.push(...respuesta.Data);
+      total += Number(respuesta.Metadata?.total ?? respuesta.Data.length);
+    }
+
+    const currentPage = limit > 0 ? Math.floor(offset / limit) + 1 : 1;
+    const totalPages = limit > 0 ? Math.ceil(total / limit) : 1;
+    return {
+      Data,
+      Metadata: {
+        total,
+        limit,
+        offset,
+        currentPage,
+        totalPages,
+        hasNextPage: currentPage < totalPages,
+        hasPreviousPage: currentPage > 1,
+      },
+    };
   }
 
   /**

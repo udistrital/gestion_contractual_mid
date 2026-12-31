@@ -6,9 +6,11 @@ import {
 import { TercerosCrudService } from '../services/terceros-crud.service';
 import { aQueryCrud } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
+import { environment } from 'src/environments/environment';
 import { AutorizacionUnidadService } from './autorizacion-unidad.service';
 
 export const ROL_ORDENADOR = 'ORDENADOR_DEL_GASTO';
+export const ROL_PROVEEDOR = 'PROVEEDOR';
 
 // El ordenador no tiene rol de jefe ni de abogado: con uno de estos no es ordenador.
 const ROLES_GESTION: ReadonlyArray<string> = [
@@ -17,6 +19,43 @@ const ROLES_GESTION: ReadonlyArray<string> = [
   'ABOGADO_CONTRATACION_RECTOR',
   'ABOGADO_CONTRATACION_IDEXUD',
 ];
+
+const { RECTORIA, IDEXUD } = environment.UNIDADES_EJECUTORAS;
+const ROLES_POR_UNIDAD: ReadonlyArray<{ unidad: number; jefe: string; abogado: string }> = [
+  { unidad: RECTORIA, jefe: 'JEFE_CONTRATACION_RECTOR', abogado: 'ABOGADO_CONTRATACION_RECTOR' },
+  { unidad: IDEXUD, jefe: 'JEFE_CONTRATACION_IDEXUD', abogado: 'ABOGADO_CONTRATACION_IDEXUD' },
+];
+
+const ROLES_PROVEEDOR: ReadonlyArray<string> = [ROL_PROVEEDOR, 'CONTRATISTA'];
+// El alcance del supervisor está por definir: su consulta no se limita.
+const ROL_SUPERVISOR = 'SUPERVISOR';
+
+/**
+ * El abogado envía el contrato a revisión del jefe o, en IDEXUD, del supervisor. No incluye el paso
+ * al jefe tras las firmas (E15): el contrato ya está suscrito.
+ */
+export const esEnvioDelAbogado = (cambio: {
+  usuario_rol: string;
+  estado_parametro_id: number;
+  estado_interno_parametro_id: number;
+}): boolean =>
+  ROLES_POR_UNIDAD.some(({ abogado }) => abogado === cambio.usuario_rol) &&
+  cambio.estado_parametro_id === environment.ESTADOS_GENERALES.POR_SUSCRIBIR &&
+  [
+    environment.ESTADOS_INTERNOS.EN_REVISION_JEFE,
+    environment.ESTADOS_INTERNOS.EN_REVISION_SUPERVISOR,
+  ].includes(cambio.estado_interno_parametro_id);
+
+/** Contratos que puede consultar el usuario según sus roles. */
+export interface AlcanceConsulta {
+  /** Tercero del ordenador que consulta; `null` si el usuario no es ordenador. */
+  terceroOrdenadorId: number | null;
+  /**
+   * Filtros del CRUD que limitan el listado. Con varios, el usuario ve la suma: no tienen
+   * contratos en común. Vacío: sin límite.
+   */
+  limites: Record<string, string | number>[];
+}
 
 interface IdentificacionTercero {
   Tercero?: { Id?: number };
@@ -31,7 +70,11 @@ export const terceroOrdenadorVigente = (ordenadores: any): number | null => {
   return Number(vigente?.tercero_id) || null;
 };
 
-/** El ordenador del gasto consulta los contratos de Rectoría enviados a firma y solo firma o rechaza los suyos. */
+/**
+ * Contratos que consulta cada rol. El ordenador del gasto ve los de Rectoría enviados a firma y solo
+ * firma o rechaza los suyos; el jefe, los de su unidad; el abogado, los que creó; el proveedor, los
+ * de su documento.
+ */
 @Injectable()
 export class AlcanceOrdenadorService {
   private readonly logger = new Logger(AlcanceOrdenadorService.name);
@@ -43,11 +86,10 @@ export class AlcanceOrdenadorService {
   ) {}
 
   /**
-   * Tercero del ordenador que consulta, o `null` si el usuario no es ordenador. El rol y el
-   * documento salen del token. Si no se identifica el tercero lanza un error: nunca se responde el
-   * listado general.
+   * Alcance del usuario que consulta. Los roles y el documento salen del token. Si no se identifica
+   * al ordenador, abogado o proveedor lanza un error: nunca se responde el listado general.
    */
-  async resolverTercero(authorization?: string): Promise<number | null> {
+  async resolverAlcance(authorization?: string): Promise<AlcanceConsulta> {
     const { roles, documento, rolesCompletos } =
       await this.autorizacion.obtenerIdentidadUsuario(authorization);
 
@@ -62,10 +104,55 @@ export class AlcanceOrdenadorService {
           'No fue posible consultar los roles del usuario',
         );
       }
-      return null;
+      return {
+        terceroOrdenadorId: null,
+        limites: await this.resolverLimites(roles, documento),
+      };
     }
 
-    return this.consultarTercero(documento);
+    return {
+      terceroOrdenadorId: await this.consultarTercero(documento),
+      limites: [],
+    };
+  }
+
+  private async resolverLimites(
+    roles: string[],
+    documento: string | null,
+  ): Promise<AlcanceConsulta['limites']> {
+    const unidadesJefe = ROLES_POR_UNIDAD.filter(({ jefe }) => roles.includes(jefe));
+    // En la unidad donde es jefe ya ve todos los contratos.
+    const unidadesAbogado = ROLES_POR_UNIDAD.filter(
+      ({ jefe, abogado }) => roles.includes(abogado) && !roles.includes(jefe),
+    );
+
+    if (unidadesJefe.length > 0 || unidadesAbogado.length > 0) {
+      const creador =
+        unidadesAbogado.length > 0 ? await this.consultarTercero(documento) : null;
+      if (unidadesJefe.length === 0) return [{ usuario_id: creador }];
+      return [
+        ...unidadesJefe.map(({ unidad }) => ({ unidad_ejecutora_id: unidad })),
+        ...unidadesAbogado.map(({ unidad }) => ({
+          unidad_ejecutora_id: unidad,
+          usuario_id: creador,
+        })),
+      ];
+    }
+
+    if (
+      roles.some((rol) => ROLES_PROVEEDOR.includes(rol)) &&
+      !roles.includes(ROL_SUPERVISOR)
+    ) {
+      if (!documento) {
+        throw this.error(
+          HttpStatus.FORBIDDEN,
+          'No se identificó el documento de su usuario',
+        );
+      }
+      return [{ proveedor_numero_documento: documento }];
+    }
+
+    return [];
   }
 
   /** 403 si el usuario no es el ordenador vigente del contrato (p. ej. es de otro). */
@@ -90,6 +177,31 @@ export class AlcanceOrdenadorService {
       throw this.error(
         HttpStatus.FORBIDDEN,
         'Solo el ordenador del gasto asignado al contrato puede realizar esta acción',
+      );
+    }
+  }
+
+  /** 403 si el usuario no creó el contrato. */
+  async validarCreadorDelContrato(
+    contrato: any,
+    documento: string | null,
+  ): Promise<void> {
+    const terceroId = await this.consultarTercero(documento);
+    if (Number(contrato?.usuario_id) !== terceroId) {
+      throw this.error(
+        HttpStatus.FORBIDDEN,
+        'Solo el abogado que creó el contrato puede enviarlo a revisión',
+      );
+    }
+  }
+
+  /** 403 si el contrato no está registrado con el documento del proveedor. */
+  validarProveedorDelContrato(contrato: any, documento: string | null): void {
+    const registrado = String(contrato?.proveedor_numero_documento ?? '').trim();
+    if (!documento || registrado !== documento) {
+      throw this.error(
+        HttpStatus.FORBIDDEN,
+        'Solo el contratista del contrato puede realizar esta acción',
       );
     }
   }
@@ -123,10 +235,10 @@ export class AlcanceOrdenadorService {
   }
 
   private terceroNoIdentificado(): HttpException {
-    this.logger.warn('No se identificó el tercero del ordenador autenticado');
+    this.logger.warn('No se identificó el tercero del usuario autenticado');
     return this.error(
       HttpStatus.FORBIDDEN,
-      'No se identificó el tercero de su usuario como ordenador del gasto',
+      'No se identificó el tercero de su usuario',
     );
   }
 
