@@ -114,7 +114,16 @@
     "/contratos-generales": {
       "post": {
         "operationId": "ContratoGeneralController_crearContrato",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "description": "Datos básicos del contrato. Solo unidad_ejecutora_id y vigencia_id son obligatorios para guardar; el formulario del MF exige también la clasificación y el plazo. No se debe enviar id: lo asigna el CRUD.",
@@ -248,6 +257,14 @@
             "description": "ID del contrato general",
             "schema": {
               "type": "number"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
             }
           }
         ],

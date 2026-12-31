@@ -76,7 +76,12 @@ paths:
   /contratos-generales:
     post:
       operationId: ContratoGeneralController_crearContrato
-      parameters: []
+      parameters:
+        - name: authorization
+          required: true
+          in: header
+          schema:
+            type: string
       requestBody:
         required: true
         description: >-
@@ -176,6 +181,11 @@ paths:
           description: ID del contrato general
           schema:
             type: number
+        - name: authorization
+          required: true
+          in: header
+          schema:
+            type: string
       requestBody:
         required: true
         description: >-
