@@ -244,13 +244,8 @@ describe('consulta de contratos del ordenador (e2e con nock)', () => {
     expect(consultas).toEqual([]);
   });
 
-  it.each([
-    'JEFE_CONTRATACION_RECTOR',
-    'ABOGADO_CONTRATACION_IDEXUD',
-    'SUPERVISOR',
-    'PROVEEDOR',
-  ])('la consulta de %s no cambia', async (rol) => {
-    sesion([rol], '123');
+  it('la consulta del supervisor no cambia', async () => {
+    sesion(['SUPERVISOR'], '123');
     const respuesta = await consultar().expect(200);
     expect(ids(respuesta)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(consultas).toEqual(['activo:true']);

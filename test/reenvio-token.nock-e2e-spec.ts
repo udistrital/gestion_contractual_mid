@@ -52,13 +52,13 @@ const parametrosVacios = () =>
     .reply(200, { Success: true, Status: '200', Data: [] });
 
 // El listado identifica al usuario antes de consultar el CRUD.
-const sesionDeAbogado = () => {
+const sesionDeJefe = () => {
   nock('http://wso2.test')
     .get('/oauth2/userinfo')
-    .reply(200, { email: 'abogado@udistrital.edu.co' });
+    .reply(200, { email: 'jefe@udistrital.edu.co' });
   nock('http://autenticacion.test')
     .post('/v1/token/userRol')
-    .reply(200, { role: ['ABOGADO_CONTRATACION_RECTOR'] });
+    .reply(200, { role: ['JEFE_CONTRATACION_RECTOR'] });
 };
 
 describe('#439: reenvío del token y 401 del CRUD (e2e con nock)', () => {
@@ -223,7 +223,7 @@ describe('#439: reenvío del token y 401 del CRUD (e2e con nock)', () => {
       ],
     ] as const)('%s', async (_caso, metodo, ruta, cuerpo) => {
       parametrosVacios();
-      sesionDeAbogado();
+      sesionDeJefe();
       crudRechaza();
 
       const peticion = request(app.getHttpServer())

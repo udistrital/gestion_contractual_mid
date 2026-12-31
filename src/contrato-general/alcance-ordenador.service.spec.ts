@@ -1,5 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
-import { AlcanceOrdenadorService } from './alcance-ordenador.service';
+import { AlcanceOrdenadorService, esEnvioDelAbogado } from './alcance-ordenador.service';
 
 describe('AlcanceOrdenadorService', () => {
   const TOKEN = 'Bearer ficticio';
@@ -32,30 +32,68 @@ describe('AlcanceOrdenadorService', () => {
   });
 
   it('identifica al ordenador por el tercero de su documento', async () => {
-    await expect(service.resolverTercero(TOKEN)).resolves.toBe(99);
+    await expect(service.resolverAlcance(TOKEN)).resolves.toEqual({
+      terceroOrdenadorId: 99,
+      limites: [],
+    });
   });
 
-  it.each(['ABOGADO_CONTRATACION_IDEXUD', 'SUPERVISOR', 'PROVEEDOR'])(
-    'no cambia la consulta del rol %s',
+  const JEFE_R = 'JEFE_CONTRATACION_RECTOR';
+  const JEFE_I = 'JEFE_CONTRATACION_IDEXUD';
+  const ABOGADO_R = 'ABOGADO_CONTRATACION_RECTOR';
+  const ABOGADO_I = 'ABOGADO_CONTRATACION_IDEXUD';
+  const RECTORIA = { unidad_ejecutora_id: 6818 };
+  const IDEXUD = { unidad_ejecutora_id: 6819 };
+  const CREADOR = { usuario_id: 99 };
+  const DOCUMENTO = { proveedor_numero_documento: '123' };
+
+  it.each([
+    [[JEFE_R], [RECTORIA]],
+    [[JEFE_I], [IDEXUD]],
+    [[JEFE_R, JEFE_I], [RECTORIA, IDEXUD]],
+    [[ABOGADO_R], [CREADOR]],
+    [[ABOGADO_R, ABOGADO_I], [CREADOR]],
+    [[JEFE_R, ABOGADO_R], [RECTORIA]],
+    [[JEFE_R, ABOGADO_I], [RECTORIA, { ...IDEXUD, ...CREADOR }]],
+    [[JEFE_I, ABOGADO_R], [IDEXUD, { ...RECTORIA, ...CREADOR }]],
+    [['PROVEEDOR'], [DOCUMENTO]],
+    [['CONTRATISTA'], [DOCUMENTO]],
+    [['PROVEEDOR', ABOGADO_R], [CREADOR]],
+    [['SUPERVISOR'], []],
+    [['SUPERVISOR', 'PROVEEDOR'], []],
+  ])('limita la consulta de %j', async (roles, limites) => {
+    sesion(roles);
+    await expect(service.resolverAlcance(TOKEN)).resolves.toEqual({
+      terceroOrdenadorId: null,
+      limites,
+    });
+  });
+
+  it.each([ABOGADO_R, 'PROVEEDOR'])(
+    '403 si %s no tiene documento',
     async (rol) => {
-      sesion([rol]);
-      await expect(service.resolverTercero(TOKEN)).resolves.toBeNull();
-      expect(getTercero).not.toHaveBeenCalled();
+      sesion([rol], { documento: null });
+      await expect(service.resolverAlcance(TOKEN)).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+      });
     },
   );
 
   it('sin todos los roles deja pasar al jefe o abogado y responde 502 a los demás', async () => {
     sesion(['JEFE_CONTRATACION_RECTOR'], { rolesCompletos: false });
-    await expect(service.resolverTercero(TOKEN)).resolves.toBeNull();
+    await expect(service.resolverAlcance(TOKEN)).resolves.toEqual({
+      terceroOrdenadorId: null,
+      limites: [RECTORIA],
+    });
     sesion(['SUPERVISOR'], { rolesCompletos: false });
-    await expect(service.resolverTercero(TOKEN)).rejects.toMatchObject({
+    await expect(service.resolverAlcance(TOKEN)).rejects.toMatchObject({
       status: HttpStatus.BAD_GATEWAY,
     });
   });
 
   it('403 si el usuario no tiene documento', async () => {
     sesion(['ORDENADOR_DEL_GASTO'], { documento: null });
-    await expect(service.resolverTercero(TOKEN)).rejects.toMatchObject({
+    await expect(service.resolverAlcance(TOKEN)).rejects.toMatchObject({
       status: HttpStatus.FORBIDDEN,
     });
   });
@@ -67,9 +105,49 @@ describe('AlcanceOrdenadorService', () => {
     [null, 500, 'falla', HttpStatus.BAD_GATEWAY],
   ])('sin tercero identificado (%j, %s) responde error', async (data, status, error, esperado) => {
     terceros(data, status, error);
-    await expect(service.resolverTercero(TOKEN)).rejects.toMatchObject({
+    await expect(service.resolverAlcance(TOKEN)).rejects.toMatchObject({
       status: esperado,
     });
+  });
+
+  it.each([
+    [{ proveedor_numero_documento: '123' }, '123', true],
+    [{ proveedor_numero_documento: '1234' }, '123', false],
+    [{ proveedor_numero_documento: null }, '123', false],
+    [{ proveedor_numero_documento: null }, null, false],
+  ])('proveedor: contrato %j con documento %s, permitido: %s', (contrato, documento, permitido) => {
+    const validar = () => service.validarProveedorDelContrato(contrato, documento);
+    if (permitido) expect(validar).not.toThrow();
+    else expect(validar).toThrow(expect.objectContaining({ status: HttpStatus.FORBIDDEN }));
+  });
+
+  it('el abogado solo envía los contratos que creó', async () => {
+    await expect(
+      service.validarCreadorDelContrato({ usuario_id: 99 }, '123'),
+    ).resolves.toBeUndefined();
+    for (const usuario_id of [50, null]) {
+      await expect(
+        service.validarCreadorDelContrato({ usuario_id }, '123'),
+      ).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN });
+    }
+  });
+
+  it.each([
+    [ABOGADO_R, 6773, 6800, true],
+    [ABOGADO_I, 6773, 6822, true],
+    // Registrar, declinar, el paso al jefe tras las firmas (E15) y otros roles no se validan con el creador.
+    [ABOGADO_R, 6773, 6799, false],
+    [ABOGADO_R, 6775, 6807, false],
+    [ABOGADO_I, 6774, 6800, false],
+    [JEFE_R, 6773, 6800, false],
+  ])('%s hacia %s/%s es un envío del abogado: %s', (rol, general, interno, esperado) => {
+    expect(
+      esEnvioDelAbogado({
+        usuario_rol: rol,
+        estado_parametro_id: general,
+        estado_interno_parametro_id: interno,
+      }),
+    ).toBe(esperado);
   });
 
   it('valida que el usuario sea el ordenador vigente del contrato', async () => {
