@@ -51,6 +51,28 @@ export const esCambioDelCreador = (cambio: {
         environment.ESTADOS_INTERNOS.EN_REVISION_SUPERVISOR,
       ].includes(cambio.estado_interno_parametro_id)));
 
+/**
+ * El proveedor ve los contratos de su documento desde que se le envían a firma. Los que tienen
+ * número ya se enviaron. En IDEXUD el número se asigna cuando él firma: antes ve los que tiene en
+ * firma y los que rechazó.
+ */
+const limitesDelProveedor = (documento: string): AlcanceConsulta['limites'] => {
+  const { EN_FIRMA_CONTRATISTA, RECHAZADO } = environment.ESTADOS_INTERNOS;
+  const sinNumero = (estadoInternoId: number) => ({
+    proveedor_numero_documento: documento,
+    unidad_ejecutora_id: IDEXUD,
+    numero_contrato__isnull: true,
+    'estados.estado_interno_parametro_id': estadoInternoId,
+    'estados.actual': true,
+    'estados.activo': true,
+  });
+  return [
+    sinNumero(EN_FIRMA_CONTRATISTA),
+    { ...sinNumero(RECHAZADO), 'estados.usuario_rol': ROL_PROVEEDOR },
+    { proveedor_numero_documento: documento, numero_contrato__isnull: false },
+  ];
+};
+
 /** Contratos que puede consultar el usuario según sus roles. */
 export interface AlcanceConsulta {
   /** Tercero del ordenador que consulta; `null` si el usuario no es ordenador. */
@@ -59,7 +81,7 @@ export interface AlcanceConsulta {
    * Filtros del CRUD que limitan el listado. Con varios, el usuario ve la suma: no tienen
    * contratos en común. Vacío: sin límite.
    */
-  limites: Record<string, string | number>[];
+  limites: Record<string, string | number | boolean>[];
 }
 
 interface IdentificacionTercero {
@@ -78,7 +100,7 @@ export const terceroOrdenadorVigente = (ordenadores: any): number | null => {
 /**
  * Contratos que consulta cada rol. El ordenador del gasto ve los de Rectoría enviados a firma y solo
  * firma o rechaza los suyos; el jefe, los de su unidad; el abogado, los que creó; el proveedor, los
- * de su documento.
+ * de su documento enviados a firma.
  */
 @Injectable()
 export class AlcanceOrdenadorService {
@@ -157,7 +179,7 @@ export class AlcanceOrdenadorService {
           'No se identificó el documento de su usuario',
         );
       }
-      return [{ proveedor_numero_documento: documento }];
+      return limitesDelProveedor(documento);
     }
 
     return [];

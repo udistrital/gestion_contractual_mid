@@ -653,7 +653,7 @@ export class ContratoGeneralService {
 
     // El límite va al final: si el queryFilter del cliente repite un campo, el CRUD toma el último
     // valor. Si el cliente filtra por otro valor va 0: ningún contrato lo tiene y sale vacío.
-    const queryLimitado = (limite: Record<string, string | number>) => {
+    const queryLimitado = (limite: AlcanceConsulta['limites'][number]) => {
       const forzado = Object.fromEntries(
         Object.entries(limite).map(([campo, valor]) => [
           campo,
