@@ -122,8 +122,11 @@ export class PolizasService {
   }
 
   private mensajeDeError(error: unknown): string {
-    const respuesta = error instanceof HttpException ? error.getResponse() : null;
-    return (respuesta as any)?.Message ?? (error as Error)?.message ?? String(error);
+    const respuesta =
+      error instanceof HttpException ? error.getResponse() : null;
+    return (
+      (respuesta as any)?.Message ?? (error as Error)?.message ?? String(error)
+    );
   }
 
   actualizar(ruta: string, id: number, body: any): Promise<RespuestaCrud> {
@@ -187,6 +190,13 @@ export class PolizasService {
         body: this.aRespuestaConsumidores(data),
       };
     } catch (error) {
+      if (
+        error instanceof ErrorServicio &&
+        error.respondio &&
+        error.status === HttpStatus.UNAUTHORIZED
+      ) {
+        throw new NoAutorizadoException('gestion_contractual_crud');
+      }
       // Error HTTP del CRUD (400, 404, 500...): se propaga tal cual.
       if (error instanceof ErrorServicio && error.respondio) {
         throw new HttpException(error.data, error.status);
@@ -208,5 +218,4 @@ export class PolizasService {
       );
     }
   }
-
 }
