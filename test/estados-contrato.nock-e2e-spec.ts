@@ -408,14 +408,36 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
     },
   );
 
-  describe('el abogado envía el contrato al jefe', () => {
+  it('502 si no hay documento porque autenticacion_mid no respondió, sin llamar al CRUD', async () => {
+    const crud = nock(CRUD).get(/.*/).reply(500);
+    nock('http://wso2.test')
+      .get('/oauth2/userinfo')
+      .reply(200, { email: 'usuario@udistrital.edu.co', role: ['PROVEEDOR'] });
+    nock('http://authmid.test').persist().post('/v1/token/userRol').reply(500);
+    const res = await request(app.getHttpServer())
+      .post(RUTA)
+      .set('Authorization', TOKEN)
+      .send({
+        estado_parametro_id: SUSCRITO,
+        estado_interno_parametro_id: 6804,
+        usuario_id: 7,
+        usuario_rol: 'PROVEEDOR',
+      })
+      .expect(502);
+    expect(res.body.Message).toBe(
+      'No fue posible consultar el documento del usuario',
+    );
+    expect(crud.isDone()).toBe(false);
+  });
+
+  describe('el abogado envía al jefe o declina el contrato', () => {
     const envio = {
       estado_parametro_id: POR_SUSCRIBIR,
       estado_interno_parametro_id: EN_REVISION_JEFE,
       usuario_id: 99,
       usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
     };
-    const enviar = () => {
+    const enviar = (cambioDeEstado = envio) => {
       tokenConRoles([envio.usuario_rol], '123');
       nock(TERCEROS)
         .get('/v1/tercero/identificacion')
@@ -424,7 +446,7 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       return request(app.getHttpServer())
         .post(RUTA)
         .set('Authorization', TOKEN)
-        .send(envio);
+        .send(cambioDeEstado);
     };
 
     it('201 si lo creó', async () => {
@@ -441,13 +463,19 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       expect(crud.isDone()).toBe(true);
     });
 
-    it('403 si lo creó otro, sin registrar el estado', async () => {
+    it.each([
+      ['enviarlo', envio],
+      [
+        'declinarlo',
+        { ...envio, estado_parametro_id: 6775, estado_interno_parametro_id: 6807 },
+      ],
+    ])('403 al %s si lo creó otro, sin registrar el estado', async (_accion, cambioDeEstado) => {
       const crud = nock(CRUD)
         .get('/contratos-generales/42')
         .reply(200, { Status: '200', Data: { ...contrato, usuario_id: 50 } });
-      const res = await enviar().expect(403);
+      const res = await enviar(cambioDeEstado).expect(403);
       expect(res.body.Message).toBe(
-        'Solo el abogado que creó el contrato puede enviarlo a revisión',
+        'Solo el abogado que creó el contrato puede enviarlo a revisión o declinarlo',
       );
       expect(crud.isDone()).toBe(true);
     });
@@ -559,6 +587,33 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       Status: String(status),
       Message: `error ${status} del CRUD`,
       Data: { detalle: 'cuerpo original' },
+    });
+
+    it.each([
+      ['PROVEEDOR', SUSCRITO, 6804, 500],
+      ['PROVEEDOR', SUSCRITO, 6804, 404],
+      ['ABOGADO_CONTRATACION_RECTOR', POR_SUSCRIBIR, EN_REVISION_JEFE, 500],
+      ['ABOGADO_CONTRATACION_RECTOR', POR_SUSCRIBIR, EN_REVISION_JEFE, 404],
+    ])('propaga tal cual el error del CRUD al validar el contrato de %s (%s/%s): %s', async (rol, general, interno, status) => {
+      nock(CRUD)
+        .get('/contratos-generales/42')
+        .reply(status, errorCrud(status));
+      const escritura = sinEscribir();
+      tokenConRoles([rol], '123');
+
+      const res = await request(app.getHttpServer())
+        .post(RUTA)
+        .set('Authorization', TOKEN)
+        .send({
+          estado_parametro_id: general,
+          estado_interno_parametro_id: interno,
+          usuario_id: 7,
+          usuario_rol: rol,
+        })
+        .expect(status);
+
+      expect(res.body).toEqual(errorCrud(status));
+      expect(escritura.isDone()).toBe(false);
     });
 
     it('propaga tal cual el error del CRUD al consultar el estado actual', async () => {

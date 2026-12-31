@@ -1,5 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
-import { AlcanceOrdenadorService, esEnvioDelAbogado } from './alcance-ordenador.service';
+import { AlcanceOrdenadorService, esCambioDelCreador } from './alcance-ordenador.service';
 
 describe('AlcanceOrdenadorService', () => {
   const TOKEN = 'Bearer ficticio';
@@ -121,7 +121,17 @@ describe('AlcanceOrdenadorService', () => {
     else expect(validar).toThrow(expect.objectContaining({ status: HttpStatus.FORBIDDEN }));
   });
 
-  it('el abogado solo envía los contratos que creó', async () => {
+  it.each([ABOGADO_R, 'ORDENADOR_DEL_GASTO'])(
+    '502 si %s no tiene documento porque autenticacion_mid no respondió',
+    async (rol) => {
+      sesion([rol], { documento: null, rolesCompletos: false });
+      await expect(service.resolverAlcance(TOKEN)).rejects.toMatchObject({
+        status: HttpStatus.BAD_GATEWAY,
+      });
+    },
+  );
+
+  it('el abogado solo envía o declina los contratos que creó', async () => {
     await expect(
       service.validarCreadorDelContrato({ usuario_id: 99 }, '123'),
     ).resolves.toBeUndefined();
@@ -135,14 +145,14 @@ describe('AlcanceOrdenadorService', () => {
   it.each([
     [ABOGADO_R, 6773, 6800, true],
     [ABOGADO_I, 6773, 6822, true],
-    // Registrar, declinar, el paso al jefe tras las firmas (E15) y otros roles no se validan con el creador.
+    [ABOGADO_R, 6775, 6807, true],
+    // Registrar, el paso al jefe tras las firmas (E15) y otros roles no se validan con el creador.
     [ABOGADO_R, 6773, 6799, false],
-    [ABOGADO_R, 6775, 6807, false],
     [ABOGADO_I, 6774, 6800, false],
     [JEFE_R, 6773, 6800, false],
-  ])('%s hacia %s/%s es un envío del abogado: %s', (rol, general, interno, esperado) => {
+  ])('%s hacia %s/%s solo lo hace el creador: %s', (rol, general, interno, esperado) => {
     expect(
-      esEnvioDelAbogado({
+      esCambioDelCreador({
         usuario_rol: rol,
         estado_parametro_id: general,
         estado_interno_parametro_id: interno,
