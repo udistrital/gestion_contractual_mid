@@ -8,7 +8,9 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { chunk, flatten } from 'lodash';
+import { terceroOrdenadorVigente } from './alcance-ordenador.service';
 import {
+  ConteoEstados,
   PaginatedResponse,
   ResponseMetadata,
   ContratoResponse,
@@ -39,7 +41,7 @@ import {
 } from './maquina-estados';
 
 // Tipo de parámetro de las vigencias: el Nombre de cada parámetro es el año.
-const TIPO_PARAMETRO_VIGENCIA = 121;
+const TIPO_PARAMETRO_VIGENCIA = environment.TIPOS_PARAMETRO.VIGENCIA;
 
 const ZONA_HORARIA_FECHAS = 'America/Bogota';
 
@@ -63,10 +65,10 @@ const CAMPOS_FILTRO_CONTRATO: Record<string, string> = {
   'contratista.tipo_persona_id': 'tipo_persona_id',
 };
 
-// Estados que fijan fecha_aprobado: el VoBo del jefe en Rectoría (6809) y la
+// Estados que fijan fecha_aprobado: el VoBo del jefe en Rectoría (APROBADO_JEFE) y la
 // firma del jefe en IDEXUD (FIRMADO_JEFE, E16), que es su aprobación.
 const ESTADOS_INTERNOS_APROBACION = [
-  6809,
+  environment.ESTADOS_INTERNOS.APROBADO_JEFE,
   environment.ESTADOS_INTERNOS.FIRMADO_JEFE,
 ];
 
@@ -113,23 +115,23 @@ export class ContratoGeneralService {
   ) {}
 
   private readonly parameterMap = {
-    tipo_compromiso_id: 111,
-    tipo_contrato_id: 112,
-    perfil_contratista_id: 113,
-    tipologia_especifica_id: 114,
-    modalidad_seleccion_id: 115,
-    regimen_contratacion_id: 116,
-    procedimiento_id: 117,
-    clase_proveedor_id: 120,
-    tipo_moneda_id: 122,
-    tipo_gasto_id: 123,
-    origen_recursos_id: 124,
-    origen_presupuesto_id: 125,
-    tema_gasto_inversion_id: 126,
-    medio_pago_id: 127,
-    unidad_ejecutora_id: 146,
-    estado_contrato_id: 137,
-    tipo_persona_id: 132,
+    tipo_compromiso_id: environment.TIPOS_PARAMETRO.TIPO_COMPROMISO,
+    tipo_contrato_id: environment.TIPOS_PARAMETRO.TIPO_CONTRATO,
+    perfil_contratista_id: environment.TIPOS_PARAMETRO.PERFIL_CONTRATISTA,
+    tipologia_especifica_id: environment.TIPOS_PARAMETRO.TIPOLOGIA_ESPECIFICA,
+    modalidad_seleccion_id: environment.TIPOS_PARAMETRO.MODALIDAD_SELECCION,
+    regimen_contratacion_id: environment.TIPOS_PARAMETRO.REGIMEN_CONTRATACION,
+    procedimiento_id: environment.TIPOS_PARAMETRO.PROCEDIMIENTO,
+    clase_proveedor_id: environment.TIPOS_PARAMETRO.CLASE_PROVEEDOR,
+    tipo_moneda_id: environment.TIPOS_PARAMETRO.TIPO_MONEDA,
+    tipo_gasto_id: environment.TIPOS_PARAMETRO.TIPO_GASTO,
+    origen_recursos_id: environment.TIPOS_PARAMETRO.ORIGEN_RECURSOS,
+    origen_presupuesto_id: environment.TIPOS_PARAMETRO.ORIGEN_PRESUPUESTO,
+    tema_gasto_inversion_id: environment.TIPOS_PARAMETRO.TEMA_GASTO_INVERSION,
+    medio_pago_id: environment.TIPOS_PARAMETRO.MEDIO_PAGO,
+    unidad_ejecutora_id: environment.TIPOS_PARAMETRO.UNIDAD_EJECUTORA,
+    estado_contrato_id: environment.TIPOS_PARAMETRO.ESTADO_GENERAL,
+    tipo_persona_id: environment.TIPOS_PARAMETRO.TIPO_PERSONA,
   } as const;
 
 
@@ -425,6 +427,7 @@ export class ContratoGeneralService {
 
   async getAllWithIds(
     queryParams: BaseQueryParamsDto,
+    terceroOrdenadorId: number | null = null,
   ): Promise<PaginatedResponse<any>> {
     try {
       const baseUrl = 'contratos-generales';
@@ -441,7 +444,7 @@ export class ContratoGeneralService {
 
       const params = {
         fields,
-        ...aQueryCrud(query),
+        ...this.queryListado(query, terceroOrdenadorId !== null, estadoFiltro),
         include,
         limit: queryParams.limit ?? 10,
         offset: queryParams.offset ?? 0,
@@ -498,6 +501,12 @@ export class ContratoGeneralService {
           response.Data.length,
         hasPreviousPage: (queryParams.offset || 0) > 0,
       };
+      if (terceroOrdenadorId !== null) {
+        metadata.conteo_estados = await this.contarPorEstado(
+          query,
+          [...(cacheParametros.get(this.parameterMap.estado_contrato_id)?.keys() ?? [])],
+        );
+      }
 
       return {
         Data: flatten(results),
@@ -515,11 +524,13 @@ export class ContratoGeneralService {
   async getAll(
     queryParams: BaseQueryParamsDto,
     ids: boolean = false,
+    terceroOrdenadorId: number | null = null,
   ): Promise<PaginatedResponse<any>> {
     try {
       const baseUrl = 'contratos-generales';
       const fields = CAMPOS_LISTADO;
-      const include = 'estados';
+      const include =
+        terceroOrdenadorId !== null ? 'estados,ordenadores' : 'estados';
       const vigencias = await this.consultarVigencias();
       const queryBase = { activo: true };
       // El estado no va al CRUD: el MID toma el estado actual de cada
@@ -531,7 +542,7 @@ export class ContratoGeneralService {
 
       const params = {
         fields,
-        ...aQueryCrud(query),
+        ...this.queryListado(query, terceroOrdenadorId !== null, estadoFiltro),
         include,
         limit: queryParams.limit ?? 10,
         offset: queryParams.offset ?? 0,
@@ -563,6 +574,14 @@ export class ContratoGeneralService {
           Number(contrato.estados?.estado_parametro_id) === Number(estadoFiltro),
       );
 
+      const propios = new Set(
+        response.Data.filter(
+          (c) =>
+            terceroOrdenadorId !== null &&
+            terceroOrdenadorVigente(c.ordenadores) === terceroOrdenadorId,
+        ).map((c) => Number(c.Id ?? c.id)),
+      );
+
       const cacheParametros = await this.cargarCacheParametros();
 
       const BATCH_SIZE = 25;
@@ -579,6 +598,10 @@ export class ContratoGeneralService {
       const data = flatten(results).map((contrato, i) => ({
         ...contrato,
         unidad_ejecutora_id: contratos[i].unidad_ejecutora_id,
+        // El MF oculta las acciones de los contratos de otro ordenador.
+        ...(terceroOrdenadorId !== null && {
+          ordenador_propio: propios.has(Number(contratos[i].id)),
+        }),
       }));
 
       const metadata: ResponseMetadata = response.Metadata || {
@@ -595,6 +618,12 @@ export class ContratoGeneralService {
           response.Data.length,
         hasPreviousPage: (queryParams.offset || 0) > 0,
       };
+      if (terceroOrdenadorId !== null) {
+        metadata.conteo_estados = await this.contarPorEstado(
+          query,
+          [...(cacheParametros.get(this.parameterMap.estado_contrato_id)?.keys() ?? [])],
+        );
+      }
 
       return {
         Data: data,
@@ -606,6 +635,83 @@ export class ContratoGeneralService {
       throw new InternalServerErrorException(
         `Error al consultar contratos generales: ${error.message}`,
       );
+    }
+  }
+
+  /**
+   * query del listado para el CRUD. La consulta del ordenador se limita a los
+   * contratos de Rectoría, la única unidad en la que interviene, que ya se enviaron a firma
+   * (al enviarlos reciben el número) y, si se filtra por estado, agrega el estado actual, para que la página y el total salgan del mismo conjunto. Van al
+   * final: si el queryFilter del cliente repite un campo, el CRUD toma el último valor.
+   */
+  private queryListado(
+    filtro: Record<string, unknown>,
+    esOrdenador: boolean,
+    estadoId?: unknown,
+  ): Record<string, string> {
+    const base = aQueryCrud(filtro);
+    if (!esOrdenador) return base;
+
+    const { RECTORIA } = environment.UNIDADES_EJECUTORAS;
+    const unidad = filtro.unidad_ejecutora_id || RECTORIA;
+
+    const limite = aQueryCrud({
+      // Si se filtra por otra unidad va 0: ningún contrato la tiene y la lista sale vacía.
+      unidad_ejecutora_id: Number(unidad) === RECTORIA ? RECTORIA : 0,
+      numero_contrato__isnull: false,
+      ...(estadoId != null && {
+        'estados.estado_parametro_id': Number(estadoId) || 0,
+        'estados.actual': true,
+        'estados.activo': true,
+      }),
+    });
+    return {
+      query: [base.query, limite.query].filter(Boolean).join(','),
+      // Orden fijo: sin él, una fila podría repetirse o faltar entre páginas.
+      sortby: 'id',
+      order: 'asc',
+    };
+  }
+
+  /**
+   * Contratos que ve el ordenador y cumplen el filtro: en total y por estado general actual.
+   * `undefined` si falla: el listado se responde sin los conteos.
+   */
+  private async contarPorEstado(
+    filtro: Record<string, unknown>,
+    estados: number[],
+  ): Promise<ConteoEstados | undefined> {
+    const contar = async (estadoId?: number): Promise<number> => {
+      const respuesta = validarRespuestaAutenticada(
+        await this.gestionContractualCrud.get<PaginatedResponse<any>>(
+          RECURSOS_CRUD.contratoGeneral,
+          {
+            params: {
+              fields: 'Id',
+              ...this.queryListado(filtro, true, estadoId),
+              limit: 1,
+            },
+            reintentos: true,
+          },
+        ),
+      );
+      return Number(respuesta?.Metadata?.total ?? 0);
+    };
+    try {
+      const [total, ...porEstado] = await Promise.all([
+        contar(),
+        ...estados.map((estado) => contar(estado)),
+      ]);
+      return {
+        total,
+        estados: Object.fromEntries(
+          estados.map((estado, i) => [estado, porEstado[i]]),
+        ),
+      };
+    } catch (error) {
+      if (esNoAutorizado(error)) throw error;
+      this.logger.warn(`No se obtuvo el conteo por estado: ${error?.message}`);
+      return undefined;
     }
   }
 

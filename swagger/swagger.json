@@ -231,6 +231,14 @@
               "default": false,
               "type": "boolean"
             }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -239,6 +247,12 @@
           },
           "401": {
             "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
+          },
+          "403": {
+            "description": "No se identificó el tercero del ordenador"
+          },
+          "502": {
+            "description": "No fue posible consultar los roles o el tercero del usuario"
           }
         },
         "summary": "Retorna información de contratos generales con filtros y paginación",
@@ -434,7 +448,7 @@
             "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
           },
           "403": {
-            "description": "usuario_rol no está autorizado para esa transición (máquina de estados)"
+            "description": "usuario_rol no está autorizado para esa transición (máquina de estados) o el usuario no es el ordenador asignado al contrato"
           },
           "404": {
             "description": "Contrato no encontrado"
@@ -506,6 +520,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -514,6 +536,12 @@
           },
           "401": {
             "description": "gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)"
+          },
+          "403": {
+            "description": "No se identificó el tercero del ordenador"
+          },
+          "502": {
+            "description": "No fue posible consultar los roles o el tercero del usuario"
           }
         },
         "summary": "Retorna información de contratos generales manteniendo los IDs originales",
