@@ -7,7 +7,10 @@ import { TercerosCrudService } from '../services/terceros-crud.service';
 import { aQueryCrud } from '../utils/query-crud.utils';
 import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 import { environment } from 'src/environments/environment';
-import { AutorizacionUnidadService } from './autorizacion-unidad.service';
+import {
+  AutorizacionUnidadService,
+  IdentidadUsuario,
+} from './autorizacion-unidad.service';
 
 export const ROL_ORDENADOR = 'ORDENADOR_DEL_GASTO';
 export const ROL_PROVEEDOR = 'PROVEEDOR';
@@ -31,20 +34,22 @@ const ROLES_PROVEEDOR: ReadonlyArray<string> = [ROL_PROVEEDOR, 'CONTRATISTA'];
 const ROL_SUPERVISOR = 'SUPERVISOR';
 
 /**
- * El abogado envía el contrato a revisión del jefe o, en IDEXUD, del supervisor. No incluye el paso
- * al jefe tras las firmas (E15): el contrato ya está suscrito.
+ * Cambios que solo hace el abogado que creó el contrato: declinarlo o enviarlo a revisión del jefe
+ * o, en IDEXUD, del supervisor. No incluye el paso al jefe tras las firmas (E15): el contrato ya
+ * está suscrito.
  */
-export const esEnvioDelAbogado = (cambio: {
+export const esCambioDelCreador = (cambio: {
   usuario_rol: string;
   estado_parametro_id: number;
   estado_interno_parametro_id: number;
 }): boolean =>
   ROLES_POR_UNIDAD.some(({ abogado }) => abogado === cambio.usuario_rol) &&
-  cambio.estado_parametro_id === environment.ESTADOS_GENERALES.POR_SUSCRIBIR &&
-  [
-    environment.ESTADOS_INTERNOS.EN_REVISION_JEFE,
-    environment.ESTADOS_INTERNOS.EN_REVISION_SUPERVISOR,
-  ].includes(cambio.estado_interno_parametro_id);
+  (cambio.estado_interno_parametro_id === environment.ESTADOS_INTERNOS.DECLINADO ||
+    (cambio.estado_parametro_id === environment.ESTADOS_GENERALES.POR_SUSCRIBIR &&
+      [
+        environment.ESTADOS_INTERNOS.EN_REVISION_JEFE,
+        environment.ESTADOS_INTERNOS.EN_REVISION_SUPERVISOR,
+      ].includes(cambio.estado_interno_parametro_id)));
 
 /** Contratos que puede consultar el usuario según sus roles. */
 export interface AlcanceConsulta {
@@ -90,8 +95,9 @@ export class AlcanceOrdenadorService {
    * al ordenador, abogado o proveedor lanza un error: nunca se responde el listado general.
    */
   async resolverAlcance(authorization?: string): Promise<AlcanceConsulta> {
-    const { roles, documento, rolesCompletos } =
+    const identidad =
       await this.autorizacion.obtenerIdentidadUsuario(authorization);
+    const { roles, documento, rolesCompletos } = identidad;
 
     if (!roles.includes(ROL_ORDENADOR)) {
       // Sin todos los roles no se puede descartar que el usuario sea ordenador.
@@ -106,10 +112,11 @@ export class AlcanceOrdenadorService {
       }
       return {
         terceroOrdenadorId: null,
-        limites: await this.resolverLimites(roles, documento),
+        limites: await this.resolverLimites(identidad),
       };
     }
 
+    this.validarDocumentoConsultado(identidad);
     return {
       terceroOrdenadorId: await this.consultarTercero(documento),
       limites: [],
@@ -117,9 +124,9 @@ export class AlcanceOrdenadorService {
   }
 
   private async resolverLimites(
-    roles: string[],
-    documento: string | null,
+    identidad: IdentidadUsuario,
   ): Promise<AlcanceConsulta['limites']> {
+    const { roles, documento } = identidad;
     const unidadesJefe = ROLES_POR_UNIDAD.filter(({ jefe }) => roles.includes(jefe));
     // En la unidad donde es jefe ya ve todos los contratos.
     const unidadesAbogado = ROLES_POR_UNIDAD.filter(
@@ -127,6 +134,7 @@ export class AlcanceOrdenadorService {
     );
 
     if (unidadesJefe.length > 0 || unidadesAbogado.length > 0) {
+      if (unidadesAbogado.length > 0) this.validarDocumentoConsultado(identidad);
       const creador =
         unidadesAbogado.length > 0 ? await this.consultarTercero(documento) : null;
       if (unidadesJefe.length === 0) return [{ usuario_id: creador }];
@@ -153,6 +161,19 @@ export class AlcanceOrdenadorService {
     }
 
     return [];
+  }
+
+  /** 502 si falta el documento porque autenticacion_mid no respondió: no es falta de permisos. */
+  validarDocumentoConsultado({
+    documento,
+    rolesCompletos,
+  }: Pick<IdentidadUsuario, 'documento' | 'rolesCompletos'>): void {
+    if (!documento && !rolesCompletos) {
+      throw this.error(
+        HttpStatus.BAD_GATEWAY,
+        'No fue posible consultar el documento del usuario',
+      );
+    }
   }
 
   /** 403 si el usuario no es el ordenador vigente del contrato (p. ej. es de otro). */
@@ -190,7 +211,7 @@ export class AlcanceOrdenadorService {
     if (Number(contrato?.usuario_id) !== terceroId) {
       throw this.error(
         HttpStatus.FORBIDDEN,
-        'Solo el abogado que creó el contrato puede enviarlo a revisión',
+        'Solo el abogado que creó el contrato puede enviarlo a revisión o declinarlo',
       );
     }
   }

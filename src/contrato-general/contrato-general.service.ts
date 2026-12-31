@@ -1464,7 +1464,7 @@ export class ContratoGeneralService {
       .filter((id) => Number.isInteger(id) && id > 0);
   }
 
-  private async leerContratoCrud(id: number): Promise<any> {
+  async leerContratoCrud(id: number): Promise<any> {
     const data = await this.escribirCrud(() =>
       this.gestionContractualCrud.get(`${RECURSOS_CRUD.contratoGeneral}/${id}`),
     );

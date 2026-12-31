@@ -20,7 +20,7 @@ import type { Request } from 'express';
 import { ContratoGeneralService } from './contrato-general.service';
 import {
   AlcanceOrdenadorService,
-  esEnvioDelAbogado,
+  esCambioDelCreador,
   ROL_ORDENADOR,
   ROL_PROVEEDOR,
 } from './alcance-ordenador.service';
@@ -549,6 +549,10 @@ export class ContratoGeneralController {
       'o el número chocó dos veces con otro contrato',
   })
   @ApiResponse({
+    status: 502,
+    description: 'No fue posible consultar el documento del usuario',
+  })
+  @ApiResponse({
     status: 422,
     description: 'La unidad ejecutora del contrato no tiene flujo de aprobación definido',
   })
@@ -577,10 +581,11 @@ export class ContratoGeneralController {
       }
 
       // El rol del cuerpo debe ser uno de los roles del usuario según su token.
-      const { roles, documento } =
+      const identidad =
         await this.autorizacionUnidadService.obtenerIdentidadUsuario(
           authorization,
         );
+      const { roles, documento } = identidad;
       if (!roles.includes(body.usuario_rol)) {
         throw new HttpException(
           {
@@ -593,6 +598,14 @@ export class ContratoGeneralController {
         );
       }
 
+      const cambioDelCreador = esCambioDelCreador(body);
+      if (
+        cambioDelCreador ||
+        [ROL_ORDENADOR, ROL_PROVEEDOR].includes(body.usuario_rol)
+      ) {
+        this.alcanceOrdenadorService.validarDocumentoConsultado(identidad);
+      }
+
       // El ordenador solo firma o rechaza los contratos que lo tienen asignado.
       if (body.usuario_rol === ROL_ORDENADOR) {
         await this.alcanceOrdenadorService.validarOrdenadorDelContrato(
@@ -601,10 +614,10 @@ export class ContratoGeneralController {
         );
       }
 
-      // El abogado solo envía a revisión los contratos que creó.
-      if (esEnvioDelAbogado(body)) {
+      // El abogado solo envía a revisión o declina los contratos que creó.
+      if (cambioDelCreador) {
         await this.alcanceOrdenadorService.validarCreadorDelContrato(
-          await this.contratoGeneralService.consultarInfoContrato(contratoId),
+          await this.contratoGeneralService.leerContratoCrud(contratoId),
           documento,
         );
       }
@@ -612,7 +625,7 @@ export class ContratoGeneralController {
       // El proveedor solo toma, firma o rechaza los contratos registrados con su documento.
       if (body.usuario_rol === ROL_PROVEEDOR) {
         this.alcanceOrdenadorService.validarProveedorDelContrato(
-          await this.contratoGeneralService.consultarInfoContrato(contratoId),
+          await this.contratoGeneralService.leerContratoCrud(contratoId),
           documento,
         );
       }
