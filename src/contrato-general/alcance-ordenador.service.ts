@@ -182,19 +182,26 @@ export class AlcanceOrdenadorService {
     documento: string | null,
   ): Promise<void> {
     const terceroId = await this.consultarTercero(documento);
-    const respuesta = validarRespuestaAutenticada(
-      await this.gestionContractualCrud.get<{ Data: any[] }>(
-        RECURSOS_CRUD.ordenador,
-        {
-          params: {
-            ...aQueryCrud({ contrato_general_id: contratoId, activo: true }),
-            limit: 0,
-          },
-          reintentos: true,
+    const respuesta = await this.gestionContractualCrud.get<{ Data: any[] }>(
+      RECURSOS_CRUD.ordenador,
+      {
+        params: {
+          ...aQueryCrud({ contrato_general_id: contratoId, activo: true }),
+          limit: 0,
         },
-      ),
+        reintentos: true,
+      },
     );
-    if (terceroOrdenadorVigente(respuesta?.Data) !== terceroId) {
+    // El error HTTP del CRUD se propaga con su status y su cuerpo; el 401, con el formato del MID.
+    if (
+      respuesta.error !== null &&
+      respuesta.data !== null &&
+      respuesta.status !== HttpStatus.UNAUTHORIZED
+    ) {
+      throw new HttpException(respuesta.data, respuesta.status);
+    }
+    const ordenadores = validarRespuestaAutenticada(respuesta)?.Data;
+    if (terceroOrdenadorVigente(ordenadores) !== terceroId) {
       throw this.error(
         HttpStatus.FORBIDDEN,
         'Solo el ordenador del gasto asignado al contrato puede realizar esta acción',
