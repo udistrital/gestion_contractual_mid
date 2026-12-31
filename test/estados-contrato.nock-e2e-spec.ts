@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import { CacheModule } from '@nestjs/cache-manager';
 import request from 'supertest';
 import nock from 'nock';
+import { GestionContractualCrudService } from './../src/services/gestion-contractual-crud.service';
 import { ContratoGeneralModule } from './../src/contrato-general/contrato-general.module';
 
 // EN_REVISION_CONTRAPARTES y MINUTA_APROBADA están en 0 hasta que Parámetros cree los
@@ -613,6 +614,48 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         .expect(status);
 
       expect(res.body).toEqual(errorCrud(status));
+      expect(escritura.isDone()).toBe(false);
+    });
+
+    it.each([
+      [500, errorCrud(500)],
+      [403, errorCrud(403)],
+      [
+        401,
+        {
+          Success: false,
+          Status: 401,
+          Message: 'La solicitud no está autorizada en gestion_contractual_crud',
+          Data: null,
+        },
+      ],
+    ])('error %s del CRUD al validar el ordenador: conserva el status y no escribe', async (status, esperado) => {
+      // La lectura se reintenta ante un 5xx: sin espera, para no alargar la prueba.
+      (app.get(GestionContractualCrudService) as any).esperaReintentoMs = 1;
+      nock(TERCEROS)
+        .get('/v1/tercero/identificacion')
+        .query({ query: '123' })
+        .reply(200, [{ Tercero: { Id: 99 }, Identificacion: { Numero: '123' } }]);
+      nock(CRUD)
+        .persist()
+        .get('/ordenadores')
+        .query(true)
+        .reply(status, errorCrud(status));
+      const escritura = sinEscribir();
+      tokenConRoles(['ORDENADOR_DEL_GASTO'], '123');
+
+      const res = await request(app.getHttpServer())
+        .post(RUTA)
+        .set('Authorization', TOKEN)
+        .send({
+          estado_parametro_id: SUSCRITO,
+          estado_interno_parametro_id: 6801,
+          usuario_id: 7,
+          usuario_rol: 'ORDENADOR_DEL_GASTO',
+        })
+        .expect(status);
+
+      expect(res.body).toEqual(esperado);
       expect(escritura.isDone()).toBe(false);
     });
 
