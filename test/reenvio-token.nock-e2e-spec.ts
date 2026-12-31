@@ -25,6 +25,8 @@ const ENTORNO = {
   ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test',
   CARGUE_MASIVO_MID_SERVERLESS: 'http://cargue.test',
   OIKOS_ESPACIOS_FISICOS_SERVICE: 'http://oikos.test',
+  WSO2_OAUTH_SERVICE: 'http://wso2.test/oauth2',
+  AUTENTICACION_MID_SERVICE: 'http://autenticacion.test',
 };
 
 // Cuerpo de un 401 del CRUD Beego (customerror).
@@ -48,6 +50,16 @@ const parametrosVacios = () =>
     .persist()
     .get(/.*/)
     .reply(200, { Success: true, Status: '200', Data: [] });
+
+// El listado identifica al usuario antes de consultar el CRUD.
+const sesionDeJefe = () => {
+  nock('http://wso2.test')
+    .get('/oauth2/userinfo')
+    .reply(200, { email: 'jefe@udistrital.edu.co' });
+  nock('http://autenticacion.test')
+    .post('/v1/token/userRol')
+    .reply(200, { role: ['JEFE_CONTRATACION_RECTOR'] });
+};
 
 describe('#439: reenvío del token y 401 del CRUD (e2e con nock)', () => {
   let app: INestApplication;
@@ -211,6 +223,7 @@ describe('#439: reenvío del token y 401 del CRUD (e2e con nock)', () => {
       ],
     ] as const)('%s', async (_caso, metodo, ruta, cuerpo) => {
       parametrosVacios();
+      sesionDeJefe();
       crudRechaza();
 
       const peticion = request(app.getHttpServer())

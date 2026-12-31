@@ -27,6 +27,13 @@ export interface PermisosUnidadUsuario {
   autoriza(unidadEjecutoraId: number): boolean;
 }
 
+export interface IdentidadUsuario {
+  roles: string[];
+  documento: string | null;
+  /** `false` si autenticacion_mid no respondió y solo se tienen los roles de WSO2. */
+  rolesCompletos: boolean;
+}
+
 @Injectable()
 export class AutorizacionUnidadService {
   private readonly logger = new Logger(AutorizacionUnidadService.name);
@@ -73,6 +80,13 @@ export class AutorizacionUnidadService {
     );
   }
 
+  /** Roles y documento del usuario según su token. */
+  async obtenerIdentidadUsuario(
+    authorization?: string,
+  ): Promise<IdentidadUsuario> {
+    return this.obtenerIdentidad(this.validarHeaderBearer(authorization));
+  }
+
   async validarUnidadAutorizada(
     authorization: string | undefined,
     unidadEjecutoraId: number,
@@ -106,6 +120,12 @@ export class AutorizacionUnidadService {
   private async obtenerRolesAutenticados(
     authorization: string,
   ): Promise<string[]> {
+    return (await this.obtenerIdentidad(authorization)).roles;
+  }
+
+  private async obtenerIdentidad(
+    authorization: string,
+  ): Promise<IdentidadUsuario> {
     const userInfo = await this.wso2Oauth.obtenerUserInfo(authorization);
 
     if (userInfo.status === 401 || userInfo.status === 403) {
@@ -148,6 +168,8 @@ export class AutorizacionUnidadService {
           : '';
 
     let rolesMid: string[] = [];
+    let documento = userInfo.data.documento;
+    let rolesCompletos = false;
     if (email) {
       const respRoles = await this.autenticacionMid.obtenerRolesUsuario(
         email,
@@ -155,6 +177,8 @@ export class AutorizacionUnidadService {
       );
       if (!respRoles.error && respRoles.data) {
         rolesMid = this.extraerRoles(respRoles.data.role);
+        documento = respRoles.data.documento || documento;
+        rolesCompletos = true;
       } else if (rolesWso2.length === 0) {
         this.logger.error(
           `Fallo al consultar roles en autenticacion_mid (status=${respRoles.status})`,
@@ -171,9 +195,13 @@ export class AutorizacionUnidadService {
       }
     }
 
-    return Array.from(new Set([...rolesWso2, ...rolesMid])).filter(
-      (rol) => rol.length > 0 && !rol.includes('/'),
-    );
+    return {
+      roles: Array.from(new Set([...rolesWso2, ...rolesMid])).filter(
+        (rol) => rol.length > 0 && !rol.includes('/'),
+      ),
+      documento: String(documento ?? '').trim() || null,
+      rolesCompletos,
+    };
   }
 
   private extraerRoles(origen: unknown): string[] {

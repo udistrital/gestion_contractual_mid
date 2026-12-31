@@ -9,6 +9,7 @@ export class TercerosCrudService extends ServicioHttpBase {
       claveEntorno: 'TERCEROS_CRUD_SERVICE',
       nombre: 'terceros',
       version: 'v1',
+      timeout: 5000,
     });
   }
 

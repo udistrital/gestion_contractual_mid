@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { StandardResponse } from '../interfaces/responses.interface';
+import { environment } from 'src/environments/environment';
 import { ParametroService } from 'src/parametro/parametro.service';
 import { GestionContractualCrudService } from '../services/gestion-contractual-crud.service';
 import {
@@ -18,7 +19,7 @@ import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 export class AmparosContratosService {
   private readonly logger = new Logger(AmparosContratosService.name);
 
-  readonly tipoParametroAmparos = 118;
+  readonly tipoParametroAmparos = environment.TIPOS_PARAMETRO.AMPARO;
 
   constructor(
     private readonly parametrosCrud: ParametroService,

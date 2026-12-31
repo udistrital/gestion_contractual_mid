@@ -18,6 +18,12 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ContratoGeneralService } from './contrato-general.service';
+import {
+  AlcanceOrdenadorService,
+  esCambioDelCreador,
+  ROL_ORDENADOR,
+  ROL_PROVEEDOR,
+} from './alcance-ordenador.service';
 import { AutorizacionUnidadService } from './autorizacion-unidad.service';
 import { BaseQueryParamsDto } from '../utils/query-params.base.dto';
 import {
@@ -47,6 +53,7 @@ export class ContratoGeneralController {
 
   constructor(
     private readonly contratoGeneralService: ContratoGeneralService,
+    private readonly alcanceOrdenadorService: AlcanceOrdenadorService,
     @Optional()
     private readonly autorizacionUnidadService?: AutorizacionUnidadService,
   ) {}
@@ -336,14 +343,30 @@ export class ContratoGeneralController {
     description:
       'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
   })
+  @ApiResponse({
+    status: 403,
+    description:
+      'No se identificó el tercero (ordenador, abogado) o el documento (proveedor) del usuario',
+  })
+  @ApiResponse({
+    status: 502,
+    description: 'No fue posible consultar los roles o el tercero del usuario',
+  })
   async consultarContratos(
     @Query(new ValidationPipe({ transform: true }))
     queryParams: BaseQueryParamsDto,
     @Query('ids', new DefaultValuePipe(false), new ParseBoolPipe())
     ids?: boolean,
+    @Headers('authorization') authorization?: string,
   ): Promise<StandardResponse<any[]>> {
     try {
-      const result = await this.contratoGeneralService.getAll(queryParams, ids);
+      const alcance =
+        await this.alcanceOrdenadorService.resolverAlcance(authorization);
+      const result = await this.contratoGeneralService.getAll(
+        queryParams,
+        ids,
+        alcance,
+      );
 
       return {
         Success: true,
@@ -515,7 +538,8 @@ export class ContratoGeneralController {
   })
   @ApiResponse({
     status: 403,
-    description: 'usuario_rol no está autorizado para esa transición (máquina de estados)',
+    description:
+      'usuario_rol no está autorizado para esa transición (máquina de estados) o el usuario no es el ordenador asignado, el contratista o el abogado que creó el contrato',
   })
   @ApiResponse({ status: 404, description: 'Contrato no encontrado' })
   @ApiResponse({
@@ -523,6 +547,10 @@ export class ContratoGeneralController {
     description:
       'El estado actual del contrato no permite ese cambio (o cambió antes de la solicitud), ' +
       'o el número chocó dos veces con otro contrato',
+  })
+  @ApiResponse({
+    status: 502,
+    description: 'No fue posible consultar el documento del usuario',
   })
   @ApiResponse({
     status: 422,
@@ -553,8 +581,11 @@ export class ContratoGeneralController {
       }
 
       // El rol del cuerpo debe ser uno de los roles del usuario según su token.
-      const roles =
-        await this.autorizacionUnidadService.obtenerRolesUsuario(authorization);
+      const identidad =
+        await this.autorizacionUnidadService.obtenerIdentidadUsuario(
+          authorization,
+        );
+      const { roles, documento } = identidad;
       if (!roles.includes(body.usuario_rol)) {
         throw new HttpException(
           {
@@ -564,6 +595,38 @@ export class ContratoGeneralController {
             Data: null,
           },
           HttpStatus.FORBIDDEN,
+        );
+      }
+
+      const cambioDelCreador = esCambioDelCreador(body);
+      if (
+        cambioDelCreador ||
+        [ROL_ORDENADOR, ROL_PROVEEDOR].includes(body.usuario_rol)
+      ) {
+        this.alcanceOrdenadorService.validarDocumentoConsultado(identidad);
+      }
+
+      // El ordenador solo firma o rechaza los contratos que lo tienen asignado.
+      if (body.usuario_rol === ROL_ORDENADOR) {
+        await this.alcanceOrdenadorService.validarOrdenadorDelContrato(
+          contratoId,
+          documento,
+        );
+      }
+
+      // El abogado solo envía a revisión o declina los contratos que creó.
+      if (cambioDelCreador) {
+        await this.alcanceOrdenadorService.validarCreadorDelContrato(
+          await this.contratoGeneralService.leerContratoCrud(contratoId),
+          documento,
+        );
+      }
+
+      // El proveedor solo toma, firma o rechaza los contratos registrados con su documento.
+      if (body.usuario_rol === ROL_PROVEEDOR) {
+        this.alcanceOrdenadorService.validarProveedorDelContrato(
+          await this.contratoGeneralService.leerContratoCrud(contratoId),
+          documento,
         );
       }
 
@@ -614,13 +677,27 @@ export class ContratoGeneralController {
     description:
       'gestion_contractual_crud rechazó la autenticación (token ausente, inválido o vencido)',
   })
+  @ApiResponse({
+    status: 403,
+    description:
+      'No se identificó el tercero (ordenador, abogado) o el documento (proveedor) del usuario',
+  })
+  @ApiResponse({
+    status: 502,
+    description: 'No fue posible consultar los roles o el tercero del usuario',
+  })
   async consultarContratosIdSeparados(
     @Query(new ValidationPipe({ transform: true }))
     queryParams: BaseQueryParamsDto,
+    @Headers('authorization') authorization?: string,
   ): Promise<StandardResponse<any[]>> {
     try {
-      const result =
-        await this.contratoGeneralService.getAllWithIds(queryParams);
+      const alcance =
+        await this.alcanceOrdenadorService.resolverAlcance(authorization);
+      const result = await this.contratoGeneralService.getAllWithIds(
+        queryParams,
+        alcance,
+      );
 
       return {
         Success: true,

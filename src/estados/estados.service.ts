@@ -5,6 +5,7 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { chunk, flatten } from 'lodash';
+import { environment } from 'src/environments/environment';
 import {
   PaginatedResponse,
   ResponseMetadata,
@@ -27,8 +28,8 @@ import { RECURSOS_CRUD } from '../utils/recursos-crud.constants';
 export class EstadosService {
   private readonly logger = new Logger(EstadosService.name);
   private readonly idsTipoParametro = {
-    estadosGenerales: 137,
-    estadosInternos: 141,
+    estadosGenerales: environment.TIPOS_PARAMETRO.ESTADO_GENERAL,
+    estadosInternos: environment.TIPOS_PARAMETRO.ESTADO_INTERNO,
   } as const;
 
   constructor(

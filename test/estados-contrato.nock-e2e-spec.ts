@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import { CacheModule } from '@nestjs/cache-manager';
 import request from 'supertest';
 import nock from 'nock';
+import { GestionContractualCrudService } from './../src/services/gestion-contractual-crud.service';
 import { ContratoGeneralModule } from './../src/contrato-general/contrato-general.module';
 
 // EN_REVISION_CONTRAPARTES y MINUTA_APROBADA están en 0 hasta que Parámetros cree los
@@ -31,9 +32,10 @@ const MINUTA_APROBADA = 99996;
 // validación de contrato_id (udistrital/argo_documentacion#414) y la validación de la
 // transición con la máquina de estados (udistrital/argo_documentacion#428).
 const CRUD = 'http://crud.test/v1';
+const TERCEROS = 'http://terceros.test';
 const TOKEN = 'Bearer tok-prueba';
 // Roles del usuario según su token (WSO2 userinfo + autenticacion_mid).
-const tokenConRoles = (roles: string[]) => {
+const tokenConRoles = (roles: string[], documento?: string) => {
   const email = 'usuario@udistrital.edu.co';
   nock('http://wso2.test')
     .get('/oauth2/userinfo')
@@ -42,7 +44,7 @@ const tokenConRoles = (roles: string[]) => {
   nock('http://authmid.test')
     .post('/v1/token/userRol', { user: email })
     .matchHeader('authorization', TOKEN)
-    .reply(200, { email, role: roles });
+    .reply(200, { email, role: roles, documento });
 };
 const SUSCRITO = 6774;
 const POR_SUSCRIBIR = 6773;
@@ -87,6 +89,7 @@ const contrato = {
   unidad_ejecutora_id: 6818,
   vigencia_id: 9001,
   numero_contrato: null,
+  proveedor_numero_documento: '123',
 };
 
 describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => {
@@ -112,6 +115,7 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
               ORDENADOR_SUPERVISOR_MID_SERVICE: 'http://ordenador.test/',
               WSO2_OAUTH_SERVICE: 'http://wso2.test/oauth2',
               AUTENTICACION_MID_SERVICE: 'http://authmid.test/v1',
+              TERCEROS_CRUD_SERVICE: TERCEROS,
             }),
           ],
         }),
@@ -322,7 +326,9 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       usuario_rol: 'PROVEEDOR',
     };
     const crud = nock(CRUD)
+      // Una lectura para validar al contratista y otra para registrar el estado.
       .get('/contratos-generales/42')
+      .times(2)
       .reply(200, { Status: '200', Data: { ...contrato, numero_contrato: 'R-1' } })
       .get('/estados-contrato/')
       .query(consultaEstadoActual)
@@ -357,7 +363,7 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
         contrato_general_id: { id: 42 },
       })
       .reply(201, { Status: '201', Data: { id: 11, actual: true } });
-    tokenConRoles([firma.usuario_rol]);
+    tokenConRoles([firma.usuario_rol], '123');
 
     const res = await request(app.getHttpServer())
       .post(RUTA)
@@ -376,6 +382,106 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
     expect(crud.isDone()).toBe(true);
   });
 
+  it.each([['1234'], [undefined]])(
+    '403: el proveedor con documento %s no toma, firma ni rechaza un contrato que no es suyo',
+    async (documento) => {
+      // Solo se lee el contrato: otra llamada al CRUD haría fallar la solicitud con otro código.
+      const crud = nock(CRUD)
+        .get('/contratos-generales/42')
+        .reply(200, { Status: '200', Data: contrato });
+      tokenConRoles(['PROVEEDOR'], documento);
+
+      const res = await request(app.getHttpServer())
+        .post(RUTA)
+        .set('Authorization', TOKEN)
+        .send({
+          estado_parametro_id: SUSCRITO,
+          estado_interno_parametro_id: 6804,
+          usuario_id: 7,
+          usuario_rol: 'PROVEEDOR',
+        })
+        .expect(403);
+
+      expect(res.body.Message).toBe(
+        'Solo el contratista del contrato puede realizar esta acción',
+      );
+      expect(crud.isDone()).toBe(true);
+    },
+  );
+
+  it('502 si no hay documento porque autenticacion_mid no respondió, sin llamar al CRUD', async () => {
+    const crud = nock(CRUD).get(/.*/).reply(500);
+    nock('http://wso2.test')
+      .get('/oauth2/userinfo')
+      .reply(200, { email: 'usuario@udistrital.edu.co', role: ['PROVEEDOR'] });
+    nock('http://authmid.test').persist().post('/v1/token/userRol').reply(500);
+    const res = await request(app.getHttpServer())
+      .post(RUTA)
+      .set('Authorization', TOKEN)
+      .send({
+        estado_parametro_id: SUSCRITO,
+        estado_interno_parametro_id: 6804,
+        usuario_id: 7,
+        usuario_rol: 'PROVEEDOR',
+      })
+      .expect(502);
+    expect(res.body.Message).toBe(
+      'No fue posible consultar el documento del usuario',
+    );
+    expect(crud.isDone()).toBe(false);
+  });
+
+  describe('el abogado envía al jefe o declina el contrato', () => {
+    const envio = {
+      estado_parametro_id: POR_SUSCRIBIR,
+      estado_interno_parametro_id: EN_REVISION_JEFE,
+      usuario_id: 99,
+      usuario_rol: 'ABOGADO_CONTRATACION_RECTOR',
+    };
+    const enviar = (cambioDeEstado = envio) => {
+      tokenConRoles([envio.usuario_rol], '123');
+      nock(TERCEROS)
+        .get('/v1/tercero/identificacion')
+        .query({ query: '123' })
+        .reply(200, [{ Tercero: { Id: 99 }, Identificacion: { Numero: '123' } }]);
+      return request(app.getHttpServer())
+        .post(RUTA)
+        .set('Authorization', TOKEN)
+        .send(cambioDeEstado);
+    };
+
+    it('201 si lo creó', async () => {
+      const crud = nock(CRUD)
+        .get('/contratos-generales/42')
+        .times(2)
+        .reply(200, { Status: '200', Data: { ...contrato, usuario_id: 99 } })
+        .get('/estados-contrato/')
+        .query(consultaEstadoActual)
+        .reply(200, estadoActual(6799))
+        .post('/estados-contrato/', { ...envio, contrato_general_id: { id: 42 } })
+        .reply(201, { Status: '201', Data: { id: 5, actual: true } });
+      await enviar().expect(201);
+      expect(crud.isDone()).toBe(true);
+    });
+
+    it.each([
+      ['enviarlo', envio],
+      [
+        'declinarlo',
+        { ...envio, estado_parametro_id: 6775, estado_interno_parametro_id: 6807 },
+      ],
+    ])('403 al %s si lo creó otro, sin registrar el estado', async (_accion, cambioDeEstado) => {
+      const crud = nock(CRUD)
+        .get('/contratos-generales/42')
+        .reply(200, { Status: '200', Data: { ...contrato, usuario_id: 50 } });
+      const res = await enviar(cambioDeEstado).expect(403);
+      expect(res.body.Message).toBe(
+        'Solo el abogado que creó el contrato puede enviarlo a revisión o declinarlo',
+      );
+      expect(crud.isDone()).toBe(true);
+    });
+  });
+
   it('500: si el CRUD rechaza el cierre dos veces, el cliente recibe su error sin cambios', async () => {
     const [EN_FIRMA_CONTRATISTA, FIRMADO_CONTRATISTA] = [6802, 6804];
     const firma = {
@@ -392,7 +498,9 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       Data: null,
     };
     const crud = nock(CRUD)
+      // Una lectura para validar al contratista y otra para registrar el estado.
       .get('/contratos-generales/42')
+      .times(2)
       .reply(200, { Status: '200', Data: { ...contrato, numero_contrato: 'R-1' } })
       .get('/estados-contrato/')
       .query(consultaEstadoActual)
@@ -418,7 +526,7 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       .reply(200, estadoActual(FIRMADO_CONTRATISTA, SUSCRITO))
       .post('/estados-contrato/', (cuerpo) => cuerpo.estado_interno_parametro_id === MINUTA_APROBADA)
       .reply(500, errorDelCrud);
-    tokenConRoles([firma.usuario_rol]);
+    tokenConRoles([firma.usuario_rol], '123');
 
     const res = await request(app.getHttpServer())
       .post(RUTA)
@@ -480,6 +588,75 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       Status: String(status),
       Message: `error ${status} del CRUD`,
       Data: { detalle: 'cuerpo original' },
+    });
+
+    it.each([
+      ['PROVEEDOR', SUSCRITO, 6804, 500],
+      ['PROVEEDOR', SUSCRITO, 6804, 404],
+      ['ABOGADO_CONTRATACION_RECTOR', POR_SUSCRIBIR, EN_REVISION_JEFE, 500],
+      ['ABOGADO_CONTRATACION_RECTOR', POR_SUSCRIBIR, EN_REVISION_JEFE, 404],
+    ])('propaga tal cual el error del CRUD al validar el contrato de %s (%s/%s): %s', async (rol, general, interno, status) => {
+      nock(CRUD)
+        .get('/contratos-generales/42')
+        .reply(status, errorCrud(status));
+      const escritura = sinEscribir();
+      tokenConRoles([rol], '123');
+
+      const res = await request(app.getHttpServer())
+        .post(RUTA)
+        .set('Authorization', TOKEN)
+        .send({
+          estado_parametro_id: general,
+          estado_interno_parametro_id: interno,
+          usuario_id: 7,
+          usuario_rol: rol,
+        })
+        .expect(status);
+
+      expect(res.body).toEqual(errorCrud(status));
+      expect(escritura.isDone()).toBe(false);
+    });
+
+    it.each([
+      [500, errorCrud(500)],
+      [403, errorCrud(403)],
+      [
+        401,
+        {
+          Success: false,
+          Status: 401,
+          Message: 'La solicitud no está autorizada en gestion_contractual_crud',
+          Data: null,
+        },
+      ],
+    ])('error %s del CRUD al validar el ordenador: conserva el status y no escribe', async (status, esperado) => {
+      // La lectura se reintenta ante un 5xx: sin espera, para no alargar la prueba.
+      (app.get(GestionContractualCrudService) as any).esperaReintentoMs = 1;
+      nock(TERCEROS)
+        .get('/v1/tercero/identificacion')
+        .query({ query: '123' })
+        .reply(200, [{ Tercero: { Id: 99 }, Identificacion: { Numero: '123' } }]);
+      nock(CRUD)
+        .persist()
+        .get('/ordenadores')
+        .query(true)
+        .reply(status, errorCrud(status));
+      const escritura = sinEscribir();
+      tokenConRoles(['ORDENADOR_DEL_GASTO'], '123');
+
+      const res = await request(app.getHttpServer())
+        .post(RUTA)
+        .set('Authorization', TOKEN)
+        .send({
+          estado_parametro_id: SUSCRITO,
+          estado_interno_parametro_id: 6801,
+          usuario_id: 7,
+          usuario_rol: 'ORDENADOR_DEL_GASTO',
+        })
+        .expect(status);
+
+      expect(res.body).toEqual(esperado);
+      expect(escritura.isDone()).toBe(false);
     });
 
     it('propaga tal cual el error del CRUD al consultar el estado actual', async () => {

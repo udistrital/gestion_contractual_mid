@@ -166,6 +166,11 @@ paths:
           schema:
             default: false
             type: boolean
+        - name: authorization
+          required: true
+          in: header
+          schema:
+            type: string
       responses:
         '200':
           description: Lista de contratos generales
@@ -173,6 +178,12 @@ paths:
           description: >-
             gestion_contractual_crud rechazó la autenticación (token ausente,
             inválido o vencido)
+        '403':
+          description: >-
+            No se identificó el tercero (ordenador, abogado) o el documento
+            (proveedor) del usuario
+        '502':
+          description: No fue posible consultar los roles o el tercero del usuario
       summary: Retorna información de contratos generales con filtros y paginación
       tags: *ref_1
   /contratos-generales/{id}:
@@ -331,7 +342,8 @@ paths:
         '403':
           description: >-
             usuario_rol no está autorizado para esa transición (máquina de
-            estados)
+            estados) o el usuario no es el ordenador asignado, el contratista o
+            el abogado que creó el contrato
         '404':
           description: Contrato no encontrado
         '409':
@@ -342,6 +354,8 @@ paths:
           description: >-
             La unidad ejecutora del contrato no tiene flujo de aprobación
             definido
+        '502':
+          description: No fue posible consultar el documento del usuario
       summary: >-
         Registra un estado del contrato; al pasar a SUSCRITO asigna el número de
         contrato
@@ -385,6 +399,11 @@ paths:
           description: Filtros aplicados para el crud
           schema:
             type: string
+        - name: authorization
+          required: true
+          in: header
+          schema:
+            type: string
       responses:
         '200':
           description: Lista de contratos generales con IDs y valores descriptivos
@@ -392,6 +411,12 @@ paths:
           description: >-
             gestion_contractual_crud rechazó la autenticación (token ausente,
             inválido o vencido)
+        '403':
+          description: >-
+            No se identificó el tercero (ordenador, abogado) o el documento
+            (proveedor) del usuario
+        '502':
+          description: No fue posible consultar los roles o el tercero del usuario
       summary: >-
         Retorna información de contratos generales manteniendo los IDs
         originales
