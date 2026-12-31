@@ -458,6 +458,9 @@
           },
           "422": {
             "description": "La unidad ejecutora del contrato no tiene flujo de aprobación definido"
+          },
+          "502": {
+            "description": "No fue posible consultar el documento del usuario"
           }
         },
         "summary": "Registra un estado del contrato; al pasar a SUSCRITO asigna el número de contrato",
