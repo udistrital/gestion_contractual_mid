@@ -520,6 +520,9 @@ describe('ContratoGeneralService', () => {
       jest
         .spyOn(service as any, 'validarTransicion')
         .mockReturnValue(undefined);
+    const FECHA_DEL_DIA = expect.stringMatching(
+      /^\d{4}-\d{2}-\d{2}T00:00:00Z$/,
+    );
     const errorCrud = (status: number) =>
       Object.assign(new Error(String(status)), {
         isAxiosError: true,
@@ -567,7 +570,10 @@ describe('ContratoGeneralService', () => {
         'http://test/v1/contratos-generales/conteo-numero-contrato',
         { unidad_ejecutora_id: 6819, vigencia_id: 9001, estado: SUSCRITO },
       );
-      expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', { numero_contrato: 'ID-3' });
+      expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', {
+        numero_contrato: 'ID-3',
+        fecha_suscripcion: FECHA_DEL_DIA,
+      });
       // El mock no avanza el estado actual, así que el MID no escribe E9 (se prueba aparte).
       expect(orden).toEqual(['put', 'estado']);
       expect(resultado.numero_contrato).toBe('ID-3');
@@ -580,7 +586,10 @@ describe('ContratoGeneralService', () => {
 
       expect(resultado.numero_contrato).toBe('ID-1');
       expect(conteoPostMock).not.toHaveBeenCalled();
-      expect(crudPutMock).not.toHaveBeenCalled();
+      expect(crudPutMock).toHaveBeenCalledTimes(1);
+      expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', {
+        fecha_suscripcion: FECHA_DEL_DIA,
+      });
       expect(crudPostMock).toHaveBeenCalledTimes(1);
     });
 
@@ -609,6 +618,7 @@ describe('ContratoGeneralService', () => {
       expect(resultado.numero_contrato).toBe('FAG-3');
       expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', {
         numero_contrato: 'FAG-3',
+        fecha_suscripcion: FECHA_DEL_DIA,
       });
     });
 
@@ -659,8 +669,14 @@ describe('ContratoGeneralService', () => {
 
       const resultado = await service.registrarEstado(42, cambio);
 
-      expect(crudPutMock).toHaveBeenNthCalledWith(1, 'contratos-generales/42', { numero_contrato: 'ID-3' });
-      expect(crudPutMock).toHaveBeenNthCalledWith(2, 'contratos-generales/42', { numero_contrato: 'ID-4' });
+      expect(crudPutMock).toHaveBeenNthCalledWith(1, 'contratos-generales/42', {
+        numero_contrato: 'ID-3',
+        fecha_suscripcion: FECHA_DEL_DIA,
+      });
+      expect(crudPutMock).toHaveBeenNthCalledWith(2, 'contratos-generales/42', {
+        numero_contrato: 'ID-4',
+        fecha_suscripcion: FECHA_DEL_DIA,
+      });
       expect(resultado.numero_contrato).toBe('ID-4');
     });
 
@@ -692,6 +708,229 @@ describe('ContratoGeneralService', () => {
       const error = await service.registrarEstado(99, cambio).catch((e) => e);
 
       expect(error.getStatus()).toBe(404);
+    });
+
+    describe('fecha_suscripcion al pasar a SUSCRITO', () => {
+      const RECTORIA = 6818;
+      const IDEXUD = 6819;
+      const APROBADO_JEFE = 6809;
+      const ENVIADO_SIN_APROBACION = 99998;
+      const CONTRAPARTES = 99997;
+      const EN_FIRMA_ORDENADOR = 6801;
+      const EN_REVISION_JEFE_IDEXUD = 6800;
+      const FIRMADO_JEFE = 99005;
+      const RECHAZADO = 6803;
+      const DIA = '2026-12-29T00:00:00Z';
+      // 2026-12-29 en Bogotá (UTC-5), 2026-12-30 en UTC.
+      const AHORA = new Date('2026-12-30T03:30:00Z');
+      const aprobarJefe = {
+        estado_parametro_id: SUSCRITO,
+        estado_interno_parametro_id: CONTRAPARTES,
+        usuario_id: 5,
+        usuario_rol: 'JEFE_CONTRATACION_RECTOR',
+      };
+
+      // Contrato y estado actual (interno y general) en el CRUD; `llamadas` guarda el orden de las escrituras.
+      let llamadas: string[];
+      const crud = (
+        unidad: number,
+        actual: number,
+        general: number,
+        extra: Record<string, unknown> = {},
+      ) => {
+        llamadas = [];
+        crudGetMock.mockImplementation(async (url: string) =>
+          url === 'estados-contrato/'
+            ? {
+                data: {
+                  Data: [
+                    {
+                      id: 9,
+                      estado_interno_parametro_id: actual,
+                      estado_parametro_id: general,
+                      actual: true,
+                    },
+                  ],
+                },
+              }
+            : contrato({ unidad_ejecutora_id: unidad, ...extra }),
+        );
+        crudPutMock.mockImplementation(async (url: string, cuerpo: any) => {
+          llamadas.push(`put ${Object.keys(cuerpo).sort().join(',')}`);
+          return { data: { Data: { id: 42 } } };
+        });
+        crudPostMock.mockImplementation(async (_url: string, cuerpo: any) => {
+          llamadas.push(`post ${cuerpo.estado_interno_parametro_id}`);
+          return { data: { Data: { id: 10, actual: true } } };
+        });
+      };
+
+      beforeEach(() => jest.useFakeTimers({ now: AHORA, advanceTimers: true }));
+      afterEach(() => jest.useRealTimers());
+
+      it('Rectoría (C7): el envío a firma del jefe guarda el número y la fecha del día en Bogotá en un solo PUT, antes del estado', async () => {
+        crud(RECTORIA, APROBADO_JEFE, POR_SUSCRIBIR);
+
+        const resultado = await service.registrarEstado(42, aprobarJefe);
+
+        expect(crudPutMock).toHaveBeenCalledTimes(1);
+        expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', {
+          numero_contrato: '3',
+          fecha_suscripcion: DIA,
+        });
+        expect(llamadas).toEqual([
+          'put fecha_suscripcion,numero_contrato',
+          `post ${CONTRAPARTES}`,
+        ]);
+        expect(resultado.numero_contrato).toBe('3');
+      });
+
+      it('Rectoría (C8): continuar sin visto bueno también la guarda', async () => {
+        crud(RECTORIA, ENVIADO_SIN_APROBACION, POR_SUSCRIBIR);
+
+        await service.registrarEstado(42, aprobarJefe);
+
+        expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', {
+          numero_contrato: '3',
+          fecha_suscripcion: DIA,
+        });
+      });
+
+      it('rechazado y aprobado otra vez: actualiza la fecha y conserva el número', async () => {
+        crud(RECTORIA, APROBADO_JEFE, POR_SUSCRIBIR, {
+          numero_contrato: '7',
+          fecha_suscripcion: '2026-12-20T00:00:00Z',
+        });
+
+        const resultado = await service.registrarEstado(42, aprobarJefe);
+
+        expect(conteoPostMock).not.toHaveBeenCalled();
+        expect(crudPutMock).toHaveBeenCalledTimes(1);
+        expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', {
+          fecha_suscripcion: DIA,
+        });
+        expect(llamadas).toEqual([
+          'put fecha_suscripcion',
+          `post ${CONTRAPARTES}`,
+        ]);
+        expect(resultado.numero_contrato).toBe('7');
+      });
+
+      it.each([
+        [
+          'el ordenador toma el contrato (C9)',
+          CONTRAPARTES,
+          EN_FIRMA_ORDENADOR,
+          'ORDENADOR_DEL_GASTO',
+        ],
+        [
+          'el contratista firma (C13)',
+          EN_FIRMA_CONTRATISTA,
+          FIRMADO_CONTRATISTA,
+          'PROVEEDOR',
+        ],
+      ])(
+        'dentro de SUSCRITO no cambia la fecha: %s',
+        async (_caso, actual, destino, rol) => {
+          crud(RECTORIA, actual, SUSCRITO, {
+            numero_contrato: '7',
+            fecha_suscripcion: '2026-12-20T00:00:00Z',
+          });
+
+          await service.registrarEstado(42, {
+            estado_parametro_id: SUSCRITO,
+            estado_interno_parametro_id: destino,
+            usuario_id: 7,
+            usuario_rol: rol,
+          });
+
+          expect(crudPutMock).not.toHaveBeenCalled();
+        },
+      );
+
+      it('un rechazo no toca la fecha', async () => {
+        crud(RECTORIA, EN_REVISION_JEFE, POR_SUSCRIBIR, {
+          numero_contrato: '7',
+          fecha_suscripcion: '2026-12-20T00:00:00Z',
+        });
+
+        await service.registrarEstado(42, {
+          estado_parametro_id: POR_SUSCRIBIR,
+          estado_interno_parametro_id: RECHAZADO,
+          usuario_id: 5,
+          usuario_rol: 'JEFE_CONTRATACION_RECTOR',
+        });
+
+        expect(crudPutMock).not.toHaveBeenCalled();
+      });
+
+      it('si falla el PUT no registra el estado; el reintento guarda número y fecha juntos', async () => {
+        crud(RECTORIA, APROBADO_JEFE, POR_SUSCRIBIR);
+        crudPutMock.mockRejectedValueOnce(errorCrud(500));
+
+        const error = await service
+          .registrarEstado(42, aprobarJefe)
+          .catch((e) => e);
+        expect(error.getStatus()).toBe(500);
+        expect(crudPostMock).not.toHaveBeenCalled();
+
+        await service.registrarEstado(42, aprobarJefe);
+        expect(crudPutMock).toHaveBeenLastCalledWith('contratos-generales/42', {
+          numero_contrato: '3',
+          fecha_suscripcion: DIA,
+        });
+        expect(crudPostMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('si falla el estado después del PUT, el reintento conserva el número y vuelve a escribir la fecha', async () => {
+        crud(RECTORIA, APROBADO_JEFE, POR_SUSCRIBIR);
+        crudPostMock.mockRejectedValueOnce(errorCrud(500));
+
+        const error = await service
+          .registrarEstado(42, aprobarJefe)
+          .catch((e) => e);
+        expect(error.getStatus()).toBe(500);
+
+        crud(RECTORIA, APROBADO_JEFE, POR_SUSCRIBIR, {
+          numero_contrato: '3',
+          fecha_suscripcion: DIA,
+        });
+        await service.registrarEstado(42, aprobarJefe);
+        expect(crudPutMock).toHaveBeenLastCalledWith('contratos-generales/42', {
+          fecha_suscripcion: DIA,
+        });
+        expect(llamadas).toEqual([
+          'put fecha_suscripcion',
+          `post ${CONTRAPARTES}`,
+        ]);
+      });
+
+      it('IDEXUD (E7): la firma del contratista, que pasa el contrato a SUSCRITO, guarda número y fecha', async () => {
+        crud(IDEXUD, EN_FIRMA_CONTRATISTA, POR_SUSCRIBIR);
+
+        await service.registrarEstado(42, cambio);
+
+        expect(crudPutMock).toHaveBeenCalledWith('contratos-generales/42', {
+          numero_contrato: 'ID-3',
+          fecha_suscripcion: DIA,
+        });
+      });
+
+      it('IDEXUD (E16): la firma del jefe no cambia la fecha', async () => {
+        crud(IDEXUD, EN_REVISION_JEFE_IDEXUD, SUSCRITO, {
+          numero_contrato: 'ID-3',
+          fecha_suscripcion: '2026-12-20T00:00:00Z',
+        });
+
+        await service.registrarEstado(42, {
+          estado_parametro_id: SUSCRITO,
+          estado_interno_parametro_id: FIRMADO_JEFE,
+          usuario_id: 5,
+          usuario_rol: 'JEFE_CONTRATACION_IDEXUD',
+        });
+
+        expect(crudPutMock).not.toHaveBeenCalled();
+      });
     });
 
     describe('validación con la máquina de estados (#428)', () => {

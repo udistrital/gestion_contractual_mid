@@ -62,11 +62,26 @@ const consultaEstadoActual = {
   order: 'desc',
   limit: '1',
 };
-const estadoActual = (estado_interno_parametro_id: number) => ({
+const estadoActual = (
+  estado_interno_parametro_id: number,
+  estado_parametro_id?: number,
+) => ({
   Status: '200',
-  Data: [{ id: 2, estado_interno_parametro_id, actual: true }],
+  Data: [
+    {
+      id: 2,
+      estado_interno_parametro_id,
+      actual: true,
+      ...(estado_parametro_id && { estado_parametro_id }),
+    },
+  ],
 });
 const RUTA = '/contratos-generales/estados?contrato_id=42';
+// Cuerpo del PUT al entrar a SUSCRITO: los campos esperados más fecha_suscripcion (YYYY-MM-DD a medianoche).
+const conFecha = (cuerpo: any, campos: Record<string, unknown>) =>
+  /^\d{4}-\d{2}-\d{2}T00:00:00Z$/.test(cuerpo.fecha_suscripcion) &&
+  Object.entries(campos).every(([campo, valor]) => cuerpo[campo] === valor) &&
+  Object.keys(cuerpo).length === Object.keys(campos).length + 1;
 const contrato = {
   id: 42,
   unidad_ejecutora_id: 6818,
@@ -195,13 +210,17 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       })
       .times(2)
       .reply(200, { Success: true, Status: '200', Data: 4 })
-      .put('/contratos-generales/42', { numero_contrato: '5' })
+      .put('/contratos-generales/42', (cuerpo) =>
+        conFecha(cuerpo, { numero_contrato: '5' }),
+      )
       .reply(409, {
         Success: false,
         Status: '409',
         Message: 'numero_contrato repetido',
       })
-      .put('/contratos-generales/42', { numero_contrato: '6' })
+      .put('/contratos-generales/42', (cuerpo) =>
+        conFecha(cuerpo, { numero_contrato: '6' }),
+      )
       .reply(200, {
         Status: '200',
         Data: { ...contrato, numero_contrato: '6' },
@@ -307,7 +326,7 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       .reply(200, { Status: '200', Data: { ...contrato, numero_contrato: 'R-1' } })
       .get('/estados-contrato/')
       .query(consultaEstadoActual)
-      .reply(200, estadoActual(EN_FIRMA_CONTRATISTA))
+      .reply(200, estadoActual(EN_FIRMA_CONTRATISTA, SUSCRITO))
       .post('/estados-contrato/', { ...firma, contrato_general_id: { id: 42 } })
       .reply(201, { Status: '201', Data: { id: 10, actual: true } })
       .get('/estados-contrato/')
@@ -327,6 +346,9 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
           FIRMADO_CONTRATISTA,
         ].map((estado_interno_parametro_id) => ({ estado_interno_parametro_id })),
       })
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(FIRMADO_CONTRATISTA, SUSCRITO))
       .post('/estados-contrato/', {
         estado_parametro_id: SUSCRITO,
         estado_interno_parametro_id: MINUTA_APROBADA,
@@ -374,7 +396,7 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
       .reply(200, { Status: '200', Data: { ...contrato, numero_contrato: 'R-1' } })
       .get('/estados-contrato/')
       .query(consultaEstadoActual)
-      .reply(200, estadoActual(EN_FIRMA_CONTRATISTA))
+      .reply(200, estadoActual(EN_FIRMA_CONTRATISTA, SUSCRITO))
       .post('/estados-contrato/', { ...firma, contrato_general_id: { id: 42 } })
       .reply(201, { Status: '201', Data: { id: 10, actual: true } })
       .get('/estados-contrato/')
@@ -385,12 +407,15 @@ describe('POST /contratos-generales/estados?contrato_id= (e2e con nock)', () => 
           (estado_interno_parametro_id) => ({ estado_interno_parametro_id }),
         ),
       })
+      .get('/estados-contrato/')
+      .query(consultaEstadoActual)
+      .reply(200, estadoActual(FIRMADO_CONTRATISTA, SUSCRITO))
       .post('/estados-contrato/', (cuerpo) => cuerpo.estado_interno_parametro_id === MINUTA_APROBADA)
       .reply(500, errorDelCrud)
       // Antes de reintentar, el MID revisa que el primer intento no haya quedado registrado.
       .get('/estados-contrato/')
       .query(consultaEstadoActual)
-      .reply(200, estadoActual(FIRMADO_CONTRATISTA))
+      .reply(200, estadoActual(FIRMADO_CONTRATISTA, SUSCRITO))
       .post('/estados-contrato/', (cuerpo) => cuerpo.estado_interno_parametro_id === MINUTA_APROBADA)
       .reply(500, errorDelCrud);
     tokenConRoles([firma.usuario_rol]);
